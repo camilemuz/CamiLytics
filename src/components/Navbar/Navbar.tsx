@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   PlaySquare,
   Film,
@@ -8,7 +8,6 @@ import {
   UploadCloud,
   Download,
   ShieldCheck,
-  Layers,
   Wifi,
   WifiOff,
   RefreshCw,
@@ -17,10 +16,12 @@ import {
   Zap,
   Tablet,
   Cloud,
+  MoreHorizontal,
 } from 'lucide-react';
 import { SyncManager, NetworkStatus } from '../../db/syncManager';
 
 export type ActiveTab = 'analyzer' | 'ai-trainer' | 'clips' | 'tactics' | 'ai-coach' | 'audit';
+export type ViewMode = 'coach' | 'player';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -41,8 +42,6 @@ interface NavbarProps {
   viewMode?: ViewMode;
   onChangeViewMode?: (mode: ViewMode) => void;
 }
-
-export type ViewMode = 'coach' | 'player';
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
@@ -66,6 +65,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isPlayer = viewMode === 'player';
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus>('online');
   const [pendingCount, setPendingCount] = useState<number>(0);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     SyncManager.init();
@@ -76,97 +77,54 @@ export const Navbar: React.FC<NavbarProps> = ({
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    if (!isMoreOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsMoreOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isMoreOpen]);
+
   const navBtnClass = (tab: ActiveTab) =>
-    `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs xl:text-sm font-semibold transition-all whitespace-nowrap ${
+    `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
       activeTab === tab
-        ? isPlayer
-          ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-400/25'
-          : 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
-        : 'text-slate-300 hover:text-white hover:bg-slate-800/50'
+        ? 'bg-[#232830] text-white'
+        : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#1A1E25]'
     }`;
 
-  const roleSwitcher = onChangeViewMode && (
-    <div
-      role="group"
-      aria-label="Cambiar vista entre Entrenador y Jugador"
-      className="flex items-center rounded-xl border border-slate-700 bg-slate-950/70 p-0.5 shrink-0"
-    >
-      <button
-        onClick={() => onChangeViewMode('coach')}
-        aria-pressed={!isPlayer}
-        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-          !isPlayer ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
-        }`}
-      >
-        🧑‍🏫 Entrenador
-      </button>
-      <button
-        onClick={() => onChangeViewMode('player')}
-        aria-pressed={isPlayer}
-        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-          isPlayer ? 'bg-cyan-400 text-slate-950' : 'text-slate-400 hover:text-white'
-        }`}
-      >
-        ⚽ Jugador
-      </button>
-    </div>
-  );
+  const menuItemClass =
+    'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-zinc-200 hover:bg-[#232830] hover:text-white text-left transition-colors';
 
   return (
-    <header className="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-2.5 sm:px-4 md:px-6 z-30 sticky top-0">
-      <div className="h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
-        {/* Brand & Logo */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 ring-1 ring-emerald-400/40 shrink-0">
-            <Layers className="w-4 h-4 sm:w-5 sm:h-5 text-slate-950 font-black" />
+    <header className="bg-[#111317] border-b border-[#232830] px-3 sm:px-5 z-30 sticky top-0">
+      <div className="h-14 flex items-center justify-between gap-3">
+        {/* Left: Clean Veo-style Brand & Match Title */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="font-bold text-base sm:text-lg tracking-tight text-white">
+              CamiLytics
+            </span>
+            <span className="w-2 h-2 rounded-full bg-[#22C55E]" aria-hidden="true" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h1 className="font-extrabold text-sm sm:text-lg tracking-tight text-white flex items-center gap-1">
-                Cami<span className="text-emerald-400">Lytics</span>
-                <span className="hidden sm:inline text-xs uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  AI Pro
-                </span>
-              </h1>
-            </div>
-            <p className="text-[11px] sm:text-xs text-slate-400 font-medium truncate max-w-[115px] sm:max-w-[180px] md:max-w-xs">
-              {matchTitle}
-            </p>
-          </div>
+          <span className="hidden sm:inline text-zinc-600">/</span>
+          <p className="hidden sm:block text-xs text-zinc-400 font-medium truncate max-w-[160px] md:max-w-[240px]">
+            {matchTitle}
+          </p>
         </div>
 
-        {/* Navigation Tabs (Desktop) */}
-        <nav className="hidden lg:flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800/80">
+        {/* Center: 4 Primary Tabs (Desktop) */}
+        <nav className="hidden lg:flex items-center gap-1">
           <button
             onClick={() => setActiveTab('analyzer')}
             aria-current={activeTab === 'analyzer' ? 'page' : undefined}
             className={navBtnClass('analyzer')}
           >
             <PlaySquare className="w-4 h-4" />
-            <span>Video & En Vivo</span>
+            <span>Partido</span>
           </button>
-
-          {!isPlayer && (
-          <button
-            onClick={() => setActiveTab('ai-trainer')}
-            aria-current={activeTab === 'ai-trainer' ? 'page' : undefined}
-            className={navBtnClass('ai-trainer')}
-          >
-            <Brain className="w-4 h-4" />
-            <span>Entrenar IA</span>
-            {trainingCount > 0 && (
-              <span
-                className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
-                  activeTab === 'ai-trainer'
-                    ? 'bg-slate-950/25 text-slate-950'
-                    : 'bg-emerald-500/20 text-emerald-300'
-                }`}
-              >
-                {trainingCount}
-              </span>
-            )}
-          </button>
-          )}
 
           <button
             onClick={() => setActiveTab('clips')}
@@ -183,7 +141,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className={navBtnClass('tactics')}
           >
             <Activity className="w-4 h-4" />
-            <span>{isPlayer ? 'Mi Posición' : 'Radar & Zonas'}</span>
+            <span>{isPlayer ? 'Mi Posición' : 'Estadísticas'}</span>
           </button>
 
           <button
@@ -192,196 +150,239 @@ export const Navbar: React.FC<NavbarProps> = ({
             className={navBtnClass('ai-coach')}
           >
             <Bot className="w-4 h-4" />
-            <span>{isPlayer ? 'Pregunta a la IA' : 'Coach IA'}</span>
+            <span>Asistente</span>
           </button>
-
-          {!isPlayer && (
-          <button
-            onClick={() => setActiveTab('audit')}
-            aria-current={activeTab === 'audit' ? 'page' : undefined}
-            className={navBtnClass('audit')}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Auditoría</span>
-          </button>
-          )}
         </nav>
 
-        {/* Action Buttons & Hybrid Sync Status */}
+        {/* Right: Role Switcher, Sync Status, Primary Upload & More Menu */}
         <div className="flex items-center gap-2 shrink-0">
-          {roleSwitcher}
+          {onChangeViewMode && (
+            <div
+              role="group"
+              aria-label="Cambiar vista entre Entrenador y Jugador"
+              className="flex items-center rounded-lg border border-[#232830] bg-[#0B0D10] p-0.5"
+            >
+              <button
+                onClick={() => onChangeViewMode('coach')}
+                aria-pressed={!isPlayer}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  !isPlayer ? 'bg-[#232830] text-white' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Entrenador
+              </button>
+              <button
+                onClick={() => onChangeViewMode('player')}
+                aria-pressed={isPlayer}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  isPlayer ? 'bg-[#232830] text-white' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Jugador
+              </button>
+            </div>
+          )}
+
+          {/* Subtle Sync Status Indicator */}
           <button
             onClick={() => SyncManager.triggerSync()}
-            className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-              networkStatus === 'syncing'
-                ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30 animate-pulse'
-                : networkStatus === 'online'
-                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-            }`}
+            className="hidden sm:flex items-center gap-1.5 p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-[#1A1E25] transition-colors"
             title={
               networkStatus === 'syncing'
                 ? 'Sincronizando...'
                 : networkStatus === 'online'
                 ? 'Conectado'
-                : 'Modo Offline'
+                : 'Modo sin conexión'
             }
           >
-            {networkStatus === 'syncing' && <RefreshCw className="w-3.5 h-3.5 animate-spin text-cyan-400" />}
-            {networkStatus === 'online' && <Wifi className="w-3.5 h-3.5 text-emerald-400" />}
+            {networkStatus === 'syncing' && <RefreshCw className="w-3.5 h-3.5 animate-spin text-zinc-300" />}
+            {networkStatus === 'online' && <Wifi className="w-3.5 h-3.5 text-[#22C55E]" />}
             {networkStatus === 'offline' && <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
             {pendingCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">
+              <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-black text-[10px] font-bold">
                 {pendingCount}
               </span>
             )}
           </button>
 
-          <button
-            onClick={onOpenTeamSettings}
-            className={`${isPlayer ? 'hidden' : 'flex'} items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-all`}
-            title="Ajustes de Equipo"
-          >
-            <Settings className="w-4 h-4 text-slate-400" />
-            <span className="hidden xl:inline">Ajustes</span>
-          </button>
-
-          {onOpenCloudTeam && (
+          {!isPlayer && (
             <button
-              onClick={onOpenCloudTeam}
-              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-extrabold border transition-all ${
-                cloudTeamName
-                  ? 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-500/40'
-                  : 'bg-slate-800 hover:bg-slate-700 text-cyan-300 border-cyan-500/30'
-              }`}
-              title={
-                cloudTeamName
-                  ? `Equipo en la Nube: ${cloudTeamName}`
-                  : cloudUserEmail
-                  ? `Conectado como ${cloudUserEmail} — Crear o unirse a un equipo`
-                  : 'Iniciar sesión con Google y sincronizar equipo en la nube'
-              }
+              onClick={onOpenUpload}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-black text-xs font-semibold transition-colors"
+              title="Subir vídeo de partido o conectar cámara"
             >
-              <Cloud className="w-4 h-4 text-cyan-400 shrink-0" />
-              <span className="hidden md:inline max-w-[110px] truncate">
-                {cloudTeamName || (cloudUserEmail ? 'Mi Equipo' : 'Nube')}
-              </span>
-              {cloudUserEmail && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-              )}
+              <UploadCloud className="w-4 h-4" />
+              <span className="hidden sm:inline">Subir vídeo</span>
             </button>
           )}
 
-          {onToggleTouchlineMode && (
+          {/* Clean "Más" Dropdown Menu */}
+          <div className="relative" ref={menuRef}>
             <button
-              onClick={onToggleTouchlineMode}
-              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all ${
-                isTouchlineMode
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-              }`}
-              title="Alternar entre Modo Cancha (botones grandes en banda) y Modo Oficina"
+              onClick={() => setIsMoreOpen((prev) => !prev)}
+              aria-expanded={isMoreOpen}
+              aria-label="Más opciones"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1A1E25] hover:bg-[#232830] text-zinc-200 text-xs font-medium border border-[#232830] transition-colors"
             >
-              <Tablet className="w-4 h-4" />
-              <span className="hidden xl:inline">{isTouchlineMode ? 'Modo Cancha' : 'Cancha'}</span>
+              <MoreHorizontal className="w-4 h-4" />
+              <span className="hidden md:inline">Más</span>
             </button>
-          )}
 
-          {onOpenHalftime && (
-            <button
-              onClick={onOpenHalftime}
-              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-extrabold border border-amber-500/35 transition-all"
-              title="Entretiempo Express: 3 alertas críticas + ajustes + clips clave (Tecla H)"
-            >
-              <Zap className="w-4 h-4 fill-current" />
-              <span className="hidden md:inline">Entretiempo</span>
-            </button>
-          )}
+            {isMoreOpen && (
+              <div className="absolute right-0 mt-2 w-60 rounded-xl bg-[#14171C] border border-[#232830] shadow-xl p-1.5 z-50 flex flex-col gap-0.5">
+                {onOpenLibrary && (
+                  <button
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      onOpenLibrary();
+                    }}
+                    className={menuItemClass}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Library className="w-4 h-4 text-zinc-400" />
+                      Mis Partidos
+                    </span>
+                    {savedMatchesCount > 0 && (
+                      <span className="text-[11px] font-mono text-zinc-400">{savedMatchesCount}</span>
+                    )}
+                  </button>
+                )}
 
-          {onOpenLibrary && (
-            <button
-              onClick={onOpenLibrary}
-              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-all"
-              title="Biblioteca de Partidos Grabados y Guardados"
-            >
-              <Library className="w-4 h-4 text-cyan-400" />
-              <span className="hidden lg:inline">Mis Partidos</span>
-              {savedMatchesCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-mono font-bold">
-                  {savedMatchesCount}
-                </span>
-              )}
-            </button>
-          )}
+                {!isPlayer && onOpenHalftime && (
+                  <button
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      onOpenHalftime();
+                    }}
+                    className={menuItemClass}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Zap className="w-4 h-4 text-zinc-400" />
+                      Entretiempo
+                    </span>
+                  </button>
+                )}
 
-          <button
-            onClick={onOpenUpload}
-            className={`${isPlayer ? 'hidden' : 'flex'} items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-all`}
-            title="Cargar vídeo de partido o iniciar cámara en vivo"
-          >
-            <UploadCloud className="w-4 h-4 text-emerald-400" />
-            <span className="hidden sm:inline">Vídeo / En Vivo</span>
-          </button>
+                {!isPlayer && onToggleTouchlineMode && (
+                  <button
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      onToggleTouchlineMode();
+                    }}
+                    className={menuItemClass}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Tablet className="w-4 h-4 text-zinc-400" />
+                      {isTouchlineMode ? 'Salir de Modo Cancha' : 'Modo Cancha'}
+                    </span>
+                  </button>
+                )}
 
-          <button
-            onClick={onOpenExport}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 text-xs font-bold shadow-md shadow-emerald-500/20 transition-all"
-            title="Exportar informe del partido"
-          >
-            <Download className="w-4 h-4" />
-            <span className="hidden md:inline">Exportar</span>
-          </button>
+                {!isPlayer && (
+                  <button
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      setActiveTab('ai-trainer');
+                    }}
+                    className={menuItemClass}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Brain className="w-4 h-4 text-zinc-400" />
+                      Entrenar IA
+                    </span>
+                    {trainingCount > 0 && (
+                      <span className="text-[11px] font-mono text-zinc-400">{trainingCount}</span>
+                    )}
+                  </button>
+                )}
+
+                {!isPlayer && (
+                  <button
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      setActiveTab('audit');
+                    }}
+                    className={menuItemClass}
+                  >
+                    <span className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-zinc-400" />
+                      Auditoría
+                    </span>
+                  </button>
+                )}
+
+                <div className="my-1 border-t border-[#232830]" />
+
+                {onOpenCloudTeam && (
+                  <button
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      onOpenCloudTeam();
+                    }}
+                    className={menuItemClass}
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <Cloud className="w-4 h-4 text-zinc-400 shrink-0" />
+                      <span className="truncate">
+                        {cloudTeamName || (cloudUserEmail ? 'Equipo en la Nube' : 'Conectar Nube')}
+                      </span>
+                    </span>
+                    {cloudUserEmail && <span className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0" />}
+                  </button>
+                )}
+
+                {!isPlayer && (
+                  <button
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      onOpenTeamSettings();
+                    }}
+                    className={menuItemClass}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Settings className="w-4 h-4 text-zinc-400" />
+                      Ajustes del equipo
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    onOpenExport();
+                  }}
+                  className={menuItemClass}
+                >
+                  <span className="flex items-center gap-2">
+                    <Download className="w-4 h-4 text-zinc-400" />
+                    Exportar clip / datos
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Mobile / Tablet Navigation Bar (all tabs accessible cleanly) */}
+      {/* Mobile / Tablet Primary Tabs */}
       <nav className="flex lg:hidden items-center gap-1 overflow-x-auto pb-2 scrollbar-none">
         <button onClick={() => setActiveTab('analyzer')} className={navBtnClass('analyzer')}>
           <PlaySquare className="w-3.5 h-3.5" />
-          <span>Video & En Vivo</span>
+          <span>Partido</span>
         </button>
-        {!isPlayer && (
-        <button onClick={() => setActiveTab('ai-trainer')} className={navBtnClass('ai-trainer')}>
-          <Brain className="w-3.5 h-3.5" />
-          <span>Entrenar IA ({trainingCount})</span>
-        </button>
-        )}
         <button onClick={() => setActiveTab('clips')} className={navBtnClass('clips')}>
           <Film className="w-3.5 h-3.5" />
-          <span>{isPlayer ? 'Mis Jugadas' : 'Clips & Charlas'}</span>
+          <span>{isPlayer ? 'Mis Jugadas' : 'Clips'}</span>
         </button>
         <button onClick={() => setActiveTab('tactics')} className={navBtnClass('tactics')}>
           <Activity className="w-3.5 h-3.5" />
-          <span>{isPlayer ? 'Mi Posición' : 'Radar'}</span>
+          <span>{isPlayer ? 'Mi Posición' : 'Estadísticas'}</span>
         </button>
         <button onClick={() => setActiveTab('ai-coach')} className={navBtnClass('ai-coach')}>
           <Bot className="w-3.5 h-3.5" />
-          <span>{isPlayer ? 'Pregunta a la IA' : 'Coach IA'}</span>
+          <span>Asistente</span>
         </button>
-        {!isPlayer && (
-        <button onClick={() => setActiveTab('audit')} className={navBtnClass('audit')}>
-          <ShieldCheck className="w-3.5 h-3.5" />
-          <span>Auditoría</span>
-        </button>
-        )}
       </nav>
-
-      {/* Franja de rol: deja clarísimo en qué vista estás */}
-      <div
-        className={`flex items-center gap-2 px-3 py-1.5 mb-1 rounded-lg text-xs sm:text-sm font-semibold border ${
-          isPlayer
-            ? 'bg-cyan-400/10 border-cyan-400/40 text-cyan-200'
-            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-        }`}
-        role="status"
-      >
-        <span className="text-base">{isPlayer ? '⚽' : '🧑‍🏫'}</span>
-        <span>
-          {isPlayer
-            ? 'Vista Jugador: revisa tus jugadas, tu posición y pregunta a la IA. (Solo lectura)'
-            : 'Vista Entrenador: analiza, etiqueta eventos, entrena la IA y audita el partido.'}
-        </span>
-      </div>
     </header>
   );
 };

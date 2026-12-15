@@ -89,6 +89,9 @@ export const App: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyzer');
+  const [showTelestratorPanel, setShowTelestratorPanel] = useState<boolean>(false);
+  const [showAiVisionPanel, setShowAiVisionPanel] = useState<boolean>(false);
+  const [rightSidebarTab, setRightSidebarTab] = useState<'clips' | 'radar'>('clips');
   const [viewMode, setViewMode] = useState<ViewMode>(
     () => (localStorage.getItem('camilytics_view_mode') === 'player' ? 'player' : 'coach')
   );
@@ -1478,7 +1481,7 @@ export const App: React.FC = () => {
   }, [updateTrainingProfile]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#0B0D10] text-zinc-100 flex flex-col font-sans">
       {/* Navbar Superior */}
       <Navbar
         activeTab={activeTab}
@@ -1592,71 +1595,9 @@ export const App: React.FC = () => {
             </div>
           ) : (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1">
-              {/* Left / Central Column (8 Cols) */}
+              {/* Left / Central Column: Video-First Veo Layout (8 Cols) */}
               <div className="xl:col-span-8 flex flex-col gap-3">
-                {/* Barra de Control IA (Vídeo Real, En Vivo, Cámara Móvil, Zonas 1-2-3, Enseñar Jugada) */}
-                {!isPlayerView && (
-                <AiVisionControlBar
-                  mediaMode={mediaMode}
-                  cameraMode={trainingProfile.cameraMode}
-                  onToggleCameraMode={handleToggleCameraMode}
-                  cameraViewport={cameraViewport}
-                  attackDirection={trainingProfile.attackDirection}
-                  onToggleAttackDirection={handleToggleAttackDirection}
-                  isAnalyzingWindow={isAnalyzingWindow}
-                  isScanningVideo={isScanningVideo}
-                  scanProgress={scanProgress}
-                  isLiveAutoActive={isLiveAutoActive}
-                  liveIntervalSeconds={trainingProfile.liveIntervalSeconds}
-                  activeZone={activeZone}
-                  lastZoneReasoning={lastZoneReasoning}
-                  aiError={aiError}
-                  trainingCount={trainingProfile.examples.length}
-                  onAnalyzeCurrentWindow={handleAnalyzeCurrentWindow}
-                  onStartFullVideoScan={handleStartFullVideoScan}
-                  onStopFullVideoScan={handleStopFullVideoScan}
-                  onToggleLiveAuto={() => setIsLiveAutoActive((prev) => !prev)}
-                  onOpenUploader={() => setIsUploadOpen(true)}
-                  onOpenTrainerTab={() => setActiveTab('ai-trainer')}
-                  onQuickTeachExample={(action, zone, note) =>
-                    handleQuickTeachExample(action, zone, note)
-                  }
-                  isRecordingLive={isRecordingLive}
-                  recordingSeconds={recordingSeconds}
-                  onStartRecording={handleStartLiveRecording}
-                  onStopAndSaveRecording={handleStopAndSaveRecording}
-                  onSaveCurrentMatch={handleSaveCurrentMatch}
-                  saveStatusMessage={saveStatusMessage}
-                />
-                )}
-
-                {/* Toolbar de Dibujo Táctico + Anclar al Clip + Atajos */}
-                {!isPlayerView && (
-                <TelestratorToolbar
-                  currentTool={activeTool}
-                  setCurrentTool={setActiveTool}
-                  currentColor={currentColor}
-                  setCurrentColor={setCurrentColor}
-                  strokeWidth={strokeWidth}
-                  setStrokeWidth={setStrokeWidth}
-                  onUndo={handleUndoTelestrator}
-                  onClear={handleClearTelestrator}
-                  onSnapshot={handleSnapshot}
-                  showAIBoxes={showAIBoxes}
-                  setShowAIBoxes={setShowAIBoxes}
-                  showSpeedTags={showSpeedTags}
-                  setShowSpeedTags={setShowSpeedTags}
-                  showZones={showZones}
-                  setShowZones={setShowZones}
-                  drawingsCount={telestratorElements.length}
-                  activeClipTitle={activeClip?.title || null}
-                  onAnchorDrawingsToClip={handleAnchorDrawingsToClip}
-                  anchoredToast={anchoredToast}
-                  onOpenShortcuts={() => setIsShortcutsOpen(true)}
-                />
-                )}
-
-                {/* Reproductor de Vídeo Real / En Vivo / Demo con AI Follow Cam, Zonas y Telestrator */}
+                {/* Reproductor de Vídeo Real / En Vivo / Demo */}
                 <VideoPlayer
                   currentFrame={currentFrame}
                   currentTime={currentTime}
@@ -1723,42 +1664,163 @@ export const App: React.FC = () => {
                   events={match.events}
                   onSelectEvent={handlePlayClip}
                 />
+
+                {/* Barra compacta de herramientas opcionales (colapsadas por defecto, estilo Veo) */}
+                {!isPlayerView && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      onClick={() => setShowTelestratorPanel((v) => !v)}
+                      aria-expanded={showTelestratorPanel}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                        showTelestratorPanel
+                          ? 'bg-[#232830] border-zinc-600 text-white'
+                          : 'bg-[#14171C] border-[#232830] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      Herramientas de dibujo
+                    </button>
+                    <button
+                      onClick={() => setShowAiVisionPanel((v) => !v)}
+                      aria-expanded={showAiVisionPanel}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                        showAiVisionPanel
+                          ? 'bg-[#232830] border-zinc-600 text-white'
+                          : 'bg-[#14171C] border-[#232830] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      Análisis IA
+                    </button>
+                  </div>
+                )}
+
+                {!isPlayerView && showTelestratorPanel && (
+                  <TelestratorToolbar
+                    currentTool={activeTool}
+                    setCurrentTool={setActiveTool}
+                    currentColor={currentColor}
+                    setCurrentColor={setCurrentColor}
+                    strokeWidth={strokeWidth}
+                    setStrokeWidth={setStrokeWidth}
+                    onUndo={handleUndoTelestrator}
+                    onClear={handleClearTelestrator}
+                    onSnapshot={handleSnapshot}
+                    showAIBoxes={showAIBoxes}
+                    setShowAIBoxes={setShowAIBoxes}
+                    showSpeedTags={showSpeedTags}
+                    setShowSpeedTags={setShowSpeedTags}
+                    showZones={showZones}
+                    setShowZones={setShowZones}
+                    drawingsCount={telestratorElements.length}
+                    activeClipTitle={activeClip?.title || null}
+                    onAnchorDrawingsToClip={handleAnchorDrawingsToClip}
+                    anchoredToast={anchoredToast}
+                    onOpenShortcuts={() => setIsShortcutsOpen(true)}
+                  />
+                )}
+
+                {!isPlayerView && showAiVisionPanel && (
+                  <AiVisionControlBar
+                    mediaMode={mediaMode}
+                    cameraMode={trainingProfile.cameraMode}
+                    onToggleCameraMode={handleToggleCameraMode}
+                    cameraViewport={cameraViewport}
+                    attackDirection={trainingProfile.attackDirection}
+                    onToggleAttackDirection={handleToggleAttackDirection}
+                    isAnalyzingWindow={isAnalyzingWindow}
+                    isScanningVideo={isScanningVideo}
+                    scanProgress={scanProgress}
+                    isLiveAutoActive={isLiveAutoActive}
+                    liveIntervalSeconds={trainingProfile.liveIntervalSeconds}
+                    activeZone={activeZone}
+                    lastZoneReasoning={lastZoneReasoning}
+                    aiError={aiError}
+                    trainingCount={trainingProfile.examples.length}
+                    onAnalyzeCurrentWindow={handleAnalyzeCurrentWindow}
+                    onStartFullVideoScan={handleStartFullVideoScan}
+                    onStopFullVideoScan={handleStopFullVideoScan}
+                    onToggleLiveAuto={() => setIsLiveAutoActive((prev) => !prev)}
+                    onOpenUploader={() => setIsUploadOpen(true)}
+                    onOpenTrainerTab={() => setActiveTab('ai-trainer')}
+                    onQuickTeachExample={(action, zone, note) =>
+                      handleQuickTeachExample(action, zone, note)
+                    }
+                    isRecordingLive={isRecordingLive}
+                    recordingSeconds={recordingSeconds}
+                    onStartRecording={handleStartLiveRecording}
+                    onStopAndSaveRecording={handleStopAndSaveRecording}
+                    onSaveCurrentMatch={handleSaveCurrentMatch}
+                    saveStatusMessage={saveStatusMessage}
+                  />
+                )}
               </div>
 
-              {/* Right Column: Radar 2D con Zonas & Feed de Clips Entrenables (4 Cols) */}
-              <div className="xl:col-span-4 flex flex-col gap-4">
-                <PitchRadar
-                  currentFrame={currentFrame}
-                  selectedPlayerId={selectedPlayerId}
-                  onSelectPlayer={setSelectedPlayerId}
-                  homeColor={match.homeTeam.primaryColor}
-                  awayColor={match.awayTeam.primaryColor}
-                  showZones={showZones}
-                  cameraMode={trainingProfile.cameraMode}
-                  cameraViewport={cameraViewport}
-                  attackDirection={trainingProfile.attackDirection}
-                  activeZone={activeZone}
-                  aiBallPos={aiBallPos}
-                  isRealVideoMode={mediaMode !== 'demo'}
-                />
-
-                <div className="flex-1 min-h-[380px]">
-                  <EventClips
-                    events={match.events}
-                    players={match.players}
-                    onPlayClip={handlePlayClip}
-                    onExportClip={(evt) => {
-                      handlePlayClip(evt);
-                      setIsExportOpen(true);
-                    }}
-                    activeEventId={activeEventId}
-                    onConfirmEvent={isPlayerView ? undefined : handleConfirmEvent}
-                    onCorrectEvent={isPlayerView ? undefined : handleCorrectEvent}
-                    onRejectEvent={isPlayerView ? undefined : handleRejectEvent}
-                    onAssignPlayer={isPlayerView ? undefined : handleAssignPlayer}
-                    onAddClipToPlaylist={handleAddClipToPlaylist}
-                  />
+              {/* Right Column: Clean 2-Tab Switcher (Clips | Radar 2D) (4 Cols) */}
+              <div className="xl:col-span-4 flex flex-col gap-3">
+                <div
+                  role="tablist"
+                  aria-label="Panel lateral del partido"
+                  className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#14171C] border border-[#232830]"
+                >
+                  <button
+                    role="tab"
+                    aria-selected={rightSidebarTab === 'clips'}
+                    onClick={() => setRightSidebarTab('clips')}
+                    className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      rightSidebarTab === 'clips'
+                        ? 'bg-[#232830] text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {isPlayerView ? 'Mis Jugadas' : 'Clips'} ({match.events.length})
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected={rightSidebarTab === 'radar'}
+                    onClick={() => setRightSidebarTab('radar')}
+                    className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      rightSidebarTab === 'radar'
+                        ? 'bg-[#232830] text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Radar 2D
+                  </button>
                 </div>
+
+                {rightSidebarTab === 'clips' ? (
+                  <div className="flex-1 min-h-[460px]">
+                    <EventClips
+                      events={match.events}
+                      players={match.players}
+                      onPlayClip={handlePlayClip}
+                      onExportClip={(evt) => {
+                        handlePlayClip(evt);
+                        setIsExportOpen(true);
+                      }}
+                      activeEventId={activeEventId}
+                      onConfirmEvent={isPlayerView ? undefined : handleConfirmEvent}
+                      onCorrectEvent={isPlayerView ? undefined : handleCorrectEvent}
+                      onRejectEvent={isPlayerView ? undefined : handleRejectEvent}
+                      onAssignPlayer={isPlayerView ? undefined : handleAssignPlayer}
+                      onAddClipToPlaylist={handleAddClipToPlaylist}
+                    />
+                  </div>
+                ) : (
+                  <PitchRadar
+                    currentFrame={currentFrame}
+                    selectedPlayerId={selectedPlayerId}
+                    onSelectPlayer={setSelectedPlayerId}
+                    homeColor={match.homeTeam.primaryColor}
+                    awayColor={match.awayTeam.primaryColor}
+                    showZones={showZones}
+                    cameraMode={trainingProfile.cameraMode}
+                    cameraViewport={cameraViewport}
+                    attackDirection={trainingProfile.attackDirection}
+                    activeZone={activeZone}
+                    aiBallPos={aiBallPos}
+                    isRealVideoMode={mediaMode !== 'demo'}
+                  />
+                )}
               </div>
             </div>
           )

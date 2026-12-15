@@ -1,27 +1,27 @@
 @import "tailwindcss";
 
 @theme {
-  --color-camilytics-emerald: #00F5D4;
+  --color-camilytics-emerald: #22C55E;
   --color-camilytics-cyan: #38BDF8;
-  --color-camilytics-rose: #FF4B4B;
-  --color-camilytics-yellow: #FFD166;
+  --color-camilytics-rose: #EF4444;
+  --color-camilytics-yellow: #F59E0B;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", monospace;
 }
 
 @layer base {
   :root {
-    --bg-primary: #030712;
-    --bg-card: #0f172a;
-    --accent-emerald: #00F5D4;
+    --bg-primary: #0B0D10;
+    --bg-card: #14171C;
+    --accent-emerald: #22C55E;
     --accent-cyan: #38BDF8;
-    --accent-rose: #FF4B4B;
-    --accent-yellow: #FFD166;
+    --accent-rose: #EF4444;
+    --accent-yellow: #F59E0B;
   }
 
   body {
     background-color: var(--bg-primary);
-    color: #F8FAFC;
+    color: #F4F5F7;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     overflow-x: hidden;
   }
@@ -74,43 +74,32 @@
   scrollbar-width: none;
 }
 
-/* Glassmorphism utility */
+/* Clean Veo-style matte surfaces */
 .glass-panel {
-  background: rgba(15, 23, 42, 0.75);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #14171C;
+  border: 1px solid #232830;
 }
 
-/* Glassmorphism card — slightly stronger */
 .glass-card {
-  background: rgba(15, 23, 42, 0.65);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  transition: all 0.2s ease;
+  background: #14171C;
+  border: 1px solid #232830;
+  border-radius: 10px;
+  transition: border-color 0.15s ease;
 }
 .glass-card:hover {
-  border-color: rgba(0, 245, 212, 0.2);
-  box-shadow: 0 0 20px -5px rgba(0, 245, 212, 0.1);
+  border-color: #323944;
 }
 
-/* Subtle glow effects */
 .glow-emerald {
-  box-shadow: 0 0 20px -5px rgba(0, 245, 212, 0.3);
+  box-shadow: none;
 }
 
 .glow-cyan {
-  box-shadow: 0 0 20px -5px rgba(56, 189, 248, 0.3);
+  box-shadow: none;
 }
 
-/* Gradient text utility */
 .text-gradient-brand {
-  background: linear-gradient(135deg, #00F5D4, #38BDF8);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #F4F5F7;
 }
 
 /* Premium shimmer effect for loading states */
