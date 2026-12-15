@@ -89,17 +89,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [isMoreOpen]);
 
   const navBtnClass = (tab: ActiveTab) =>
-    `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+    `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap border ${
       activeTab === tab
-        ? 'bg-[#232830] text-white'
-        : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#1A1E25]'
+        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 shadow-sm'
+        : 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/5'
     }`;
 
   const menuItemClass =
-    'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-zinc-200 hover:bg-[#232830] hover:text-white text-left transition-colors';
+    'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-zinc-200 hover:bg-white/10 hover:text-white text-left transition-colors';
 
   return (
-    <header className="bg-[#111317] border-b border-[#232830] px-3 sm:px-5 z-30 sticky top-0">
+    <header className="bg-[#0D111A]/95 backdrop-blur-md border-b border-white/10 px-3 sm:px-5 z-30 sticky top-0">
       <div className="h-14 flex items-center justify-between gap-3">
         {/* Left: Clean Veo-style Brand & Match Title */}
         <div className="flex items-center gap-3 min-w-0">
@@ -208,7 +208,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {!isPlayer && (
             <button
               onClick={onOpenUpload}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#22C55E] hover:bg-[#16A34A] text-black text-xs font-semibold transition-colors"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-400 hover:to-green-400 text-slate-950 text-xs font-bold shadow-md shadow-emerald-500/20 transition-all"
               title="Subir vídeo de partido o conectar cámara"
             >
               <UploadCloud className="w-4 h-4" />

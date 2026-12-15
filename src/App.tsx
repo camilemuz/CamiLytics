@@ -1481,7 +1481,7 @@ export const App: React.FC = () => {
   }, [updateTrainingProfile]);
 
   return (
-    <div className="min-h-screen bg-[#0B0D10] text-zinc-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#090C12] text-zinc-100 flex flex-col font-sans">
       {/* Navbar Superior */}
       <Navbar
         activeTab={activeTab}
@@ -1594,8 +1594,74 @@ export const App: React.FC = () => {
               />
             </div>
           ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1">
-              {/* Left / Central Column: Video-First Veo Layout (8 Cols) */}
+            <div className="flex flex-col gap-3 flex-1">
+              {/* Broadcast Match Strip (Marcador + Posesión + xG + Eventos) */}
+              <div className="bg-[#111622] border border-white/10 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: match.homeTeam.primaryColor }}
+                    />
+                    <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[130px] sm:max-w-[180px]">
+                      {match.homeTeam.name}
+                    </span>
+                  </div>
+                  <div className="px-2.5 py-0.5 rounded-md bg-black/50 border border-white/10 font-mono text-sm font-extrabold text-white tabular-nums tracking-wider">
+                    {match.homeTeam.score} - {match.awayTeam.score}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs sm:text-sm font-bold text-zinc-200 truncate max-w-[130px] sm:max-w-[180px]">
+                      {match.awayTeam.name}
+                    </span>
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: match.awayTeam.primaryColor }}
+                    />
+                  </div>
+                </div>
+
+                {/* Live Possession Mini-Bar */}
+                <div className="hidden md:flex items-center gap-2.5 flex-1 max-w-xs">
+                  <span className="text-[11px] font-mono font-bold text-emerald-400 tabular-nums">
+                    {match.homeTeam.possessionPercent}%
+                  </span>
+                  <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden flex">
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{
+                        width: `${match.homeTeam.possessionPercent}%`,
+                        backgroundColor: match.homeTeam.primaryColor,
+                      }}
+                    />
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{
+                        width: `${match.awayTeam.possessionPercent}%`,
+                        backgroundColor: match.awayTeam.primaryColor,
+                      }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-mono font-bold text-rose-400 tabular-nums">
+                    {match.awayTeam.possessionPercent}%
+                  </span>
+                </div>
+
+                {/* Quick KPI Pills */}
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 font-mono text-zinc-200 tabular-nums">
+                    xG <strong className="text-white">{match.homeTeam.expectedGoalsXG}</strong> –{' '}
+                    <strong className="text-white">{match.awayTeam.expectedGoalsXG}</strong>
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-semibold flex items-center gap-1.5 tabular-nums">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    {match.events.length} Eventos IA
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1">
+              {/* Left / Central Column: Video-First Layout (8 Cols) */}
               <div className="xl:col-span-8 flex flex-col gap-3">
                 {/* Reproductor de Vídeo Real / En Vivo / Demo */}
                 <VideoPlayer
@@ -1665,29 +1731,31 @@ export const App: React.FC = () => {
                   onSelectEvent={handlePlayClip}
                 />
 
-                {/* Barra compacta de herramientas opcionales (colapsadas por defecto, estilo Veo) */}
+                {/* Barra compacta de herramientas opcionales (colapsadas por defecto, estilo Broadcast) */}
                 {!isPlayerView && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
                       onClick={() => setShowTelestratorPanel((v) => !v)}
                       aria-expanded={showTelestratorPanel}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                         showTelestratorPanel
-                          ? 'bg-[#232830] border-zinc-600 text-white'
-                          : 'bg-[#14171C] border-[#232830] text-zinc-300 hover:text-white'
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-sm'
+                          : 'bg-[#111622] border-white/10 text-zinc-300 hover:text-white hover:border-white/25'
                       }`}
                     >
+                      <span className="w-2 h-2 rounded-full bg-cyan-400" />
                       Herramientas de dibujo
                     </button>
                     <button
                       onClick={() => setShowAiVisionPanel((v) => !v)}
                       aria-expanded={showAiVisionPanel}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                         showAiVisionPanel
-                          ? 'bg-[#232830] border-zinc-600 text-white'
-                          : 'bg-[#14171C] border-[#232830] text-zinc-300 hover:text-white'
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-sm'
+                          : 'bg-[#111622] border-white/10 text-zinc-300 hover:text-white hover:border-white/25'
                       }`}
                     >
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
                       Análisis IA
                     </button>
                   </div>
@@ -1823,6 +1891,7 @@ export const App: React.FC = () => {
                 )}
               </div>
             </div>
+          </div>
           )
         )}
 

@@ -11,9 +11,9 @@
 
 @layer base {
   :root {
-    --bg-primary: #0B0D10;
-    --bg-card: #14171C;
-    --accent-emerald: #22C55E;
+    --bg-primary: #090C12;
+    --bg-card: #111622;
+    --accent-emerald: #10B981;
     --accent-cyan: #38BDF8;
     --accent-rose: #EF4444;
     --accent-yellow: #F59E0B;
@@ -21,6 +21,8 @@
 
   body {
     background-color: var(--bg-primary);
+    background-image: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(16, 185, 129, 0.08), transparent 70%);
+    background-attachment: fixed;
     color: #F4F5F7;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     overflow-x: hidden;
@@ -74,20 +76,22 @@
   scrollbar-width: none;
 }
 
-/* Clean Veo-style matte surfaces */
+/* Broadcast sports analytics surfaces */
 .glass-panel {
-  background: #14171C;
-  border: 1px solid #232830;
+  background: #111622;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
 }
 
 .glass-card {
-  background: #14171C;
-  border: 1px solid #232830;
-  border-radius: 10px;
-  transition: border-color 0.15s ease;
+  background: #111622;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+  transition: border-color 0.2s ease, transform 0.2s ease;
 }
 .glass-card:hover {
-  border-color: #323944;
+  border-color: rgba(16, 185, 129, 0.35);
 }
 
 .glow-emerald {
