@@ -1161,6 +1161,21 @@ export const App: React.FC = () => {
     [liveStream, uploadedVideoUrl]
   );
 
+  const handleGpuAnalysisComplete = useCallback(
+    (gpuEvents: MatchEvent[], warnings?: string[]) => {
+      setMatch((prev) => ({
+        ...prev,
+        events: [...prev.events, ...gpuEvents].sort((a, b) => a.timestamp - b.timestamp),
+      }));
+      if (warnings && warnings.length > 0) {
+        setAiError(warnings.join(' '));
+      }
+      setSaveStatusMessage(`✅ Análisis GPU completado: ${gpuEvents.length} eventos detectados.`);
+      window.setTimeout(() => setSaveStatusMessage(null), 5000);
+    },
+    []
+  );
+
   // Adjuntar archivo de vídeo al partido ya cargado (conservando los clips etiquetados de la nube)
   const handleAttachVideoForCurrentMatch = useCallback(
     (file: File) => {
@@ -1933,6 +1948,7 @@ export const App: React.FC = () => {
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         onVideoFileSelected={handleVideoFileSelected}
+        onGpuAnalysisComplete={handleGpuAnalysisComplete}
         onLiveStreamConnected={handleLiveStreamConnected}
         onRestoreDemo={handleRestoreDemo}
       />
@@ -1943,6 +1959,7 @@ export const App: React.FC = () => {
         match={match}
         currentTime={currentTime}
         telestratorElements={telestratorElements}
+        videoUrl={uploadedVideoUrl}
       />
 
       <TeamSettingsModal

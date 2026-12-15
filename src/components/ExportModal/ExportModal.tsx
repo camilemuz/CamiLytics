@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { MatchMetadata } from '../../types/match';
 import { TelestratorElement } from '../../types/telestrator';
 import { VideoExporterEngine } from '../../engine/videoExporterEngine';
+import { exportClipsAsVideo } from '../../engine/clipVideoExporter';
 import { 
   Download, 
   FileJson, 
@@ -21,6 +22,7 @@ interface ExportModalProps {
   match: MatchMetadata;
   currentTime: number;
   telestratorElements: TelestratorElement[];
+  videoUrl?: string | null;
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -28,7 +30,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onClose,
   match,
   currentTime,
-  telestratorElements
+  telestratorElements,
+  videoUrl,
 }) => {
   const [activeTab, setActiveTab] = useState<'video' | 'data'>('video');
   const [isExportingVideo, setIsExportingVideo] = useState(false);
@@ -45,34 +48,57 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setErrorMsg(null);
 
     const startTime = Math.max(0, currentTime - 2);
-    const endTime = Math.min(match.durationSeconds, startTime + clipDuration);
+    const maxDur = match.durationSeconds > 0 ? match.durationSeconds : startTime + clipDuration;
+    const endTime = Math.min(maxDur, startTime + clipDuration);
 
     try {
-      const videoBlob = await VideoExporterEngine.exportClipToVideo({
-        frames: match.frames,
-        telestratorElements,
-        startTime,
-        endTime,
-        matchTitle: match.title,
-        homeColor: match.homeTeam.primaryColor,
-        awayColor: match.awayTeam.primaryColor,
-        onProgress: (p) => setVideoProgress(p)
-      });
+      if (videoUrl) {
+        await exportClipsAsVideo(
+          videoUrl,
+          [
+            {
+              id: `clip_${Math.round(currentTime)}`,
+              type: 'GOOD_CROSS',
+              title: `Clip ${Math.round(startTime)}s-${Math.round(endTime)}s`,
+              timestamp: currentTime,
+              clipStart: startTime,
+              clipEnd: endTime,
+              telestratorDrawings: telestratorElements,
+            },
+          ],
+          {
+            matchTitle: match.title,
+            includeOverlay: true,
+            onProgress: (pct) => setVideoProgress(pct),
+          }
+        );
+      } else {
+        const videoBlob = await VideoExporterEngine.exportClipToVideo({
+          frames: match.frames,
+          telestratorElements,
+          startTime,
+          endTime,
+          matchTitle: match.title,
+          homeColor: match.homeTeam.primaryColor,
+          awayColor: match.awayTeam.primaryColor,
+          onProgress: (p) => setVideoProgress(p),
+        });
 
-      // Descargar el archivo
-      const url = URL.createObjectURL(videoBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `CamiLytics_Clip_${Math.round(currentTime)}s_con_Dibujos.webm`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+        const url = URL.createObjectURL(videoBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `CamiLytics_Clip_${Math.round(currentTime)}s_con_Dibujos.webm`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
 
       setDownloaded('Vídeo HD con Dibujos');
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error desconocido al exportar.';
       console.error('Error exportando vídeo:', err);
-      setErrorMsg('Ocurrió un error al exportar el clip. Por favor, asegúrate de tener suficiente memoria RAM e intenta de nuevo.');
+      setErrorMsg(`No se pudo exportar el clip: ${msg}`);
     } finally {
       setIsExportingVideo(false);
     }

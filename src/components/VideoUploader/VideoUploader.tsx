@@ -12,12 +12,16 @@ import {
   RotateCcw,
   RefreshCw,
   Circle,
+  Cpu,
+  Loader2,
 } from 'lucide-react';
+import { MatchEvent, MatchEventType, PitchZone } from '../../types/events';
 
 interface VideoUploaderProps {
   isOpen: boolean;
   onClose: () => void;
   onVideoFileSelected: (file: File, objectUrl: string) => void;
+  onGpuAnalysisComplete?: (events: MatchEvent[], warnings?: string[]) => void;
   onLiveStreamConnected: (
     stream: MediaStream,
     label: string,
@@ -26,18 +30,101 @@ interface VideoUploaderProps {
   onRestoreDemo?: () => void;
 }
 
+function mapGpuEventType(raw: string): MatchEventType {
+  const t = String(raw || '').toUpperCase();
+  if (t === 'RECOVERY') return 'INTERCEPTION';
+  if (t === 'TURNOVER') return 'TURNOVER_LOST';
+  if (t === 'CORNER') return 'CORNER_KICK';
+  if (t === 'PASS' || t === 'CROSS') return 'GOOD_CROSS';
+  const valid: MatchEventType[] = [
+    'BAD_PASS',
+    'TURNOVER_LOST',
+    'BAD_CROSS',
+    'BAD_HEADER',
+    'LONG_PASS',
+    'GOOD_THROUGH_BALL',
+    'GOOD_CROSS',
+    'FOUL',
+    'YELLOW_CARD',
+    'RED_CARD',
+    'GOAL',
+    'SHOT_ON_TARGET',
+    'SHOT_OFF_TARGET',
+    'CORNER_KICK',
+    'OFFSIDE',
+    'INTERCEPTION',
+    'KEY_PASS',
+    'TACTICAL_GAP',
+  ];
+  return (valid.includes(t as MatchEventType) ? t : 'TACTICAL_GAP') as MatchEventType;
+}
+
+function mapGpuZone(raw?: string): PitchZone | undefined {
+  if (!raw) return undefined;
+  const z = raw.toLowerCase();
+  if (z === 'inicio' || z === 'zona_1') return 'ZONA_1';
+  if (z === 'media' || z === 'zona_2') return 'ZONA_2';
+  if (z === 'finalizacion' || z === 'zona_3') return 'ZONA_3';
+  return undefined;
+}
+
+function mapGpuEventsToMatchEvents(rawEvents: any[]): MatchEvent[] {
+  return (rawEvents || []).map((ev, idx) => {
+    const ts = Number(ev.timestamp || 0);
+    const clipStart = ev.clipStart != null ? Number(ev.clipStart) : Math.max(0, ts - 3);
+    const clipEnd = ev.clipEnd != null ? Number(ev.clipEnd) : ts + 5;
+    const type = mapGpuEventType(ev.type);
+    return {
+      id: String(ev.id || `gpu_${Date.now()}_${idx}`),
+      type,
+      title: String(ev.title || `Evento IA (${type})`),
+      description: String(ev.description || `Detectado por Servidor GPU (${ev.source || 'YOLO + Zonas'})`),
+      timestamp: ts,
+      duration: Math.max(4, Math.round(clipEnd - clipStart)),
+      clipStart,
+      clipEnd,
+      team: ev.team === 'away' ? 'away' : 'home',
+      primaryPlayerId: String(ev.primaryPlayerId || 'H1'),
+      secondaryPlayerId: ev.secondaryPlayerId ? String(ev.secondaryPlayerId) : undefined,
+      pitchPos: {
+        x: Number(ev.pitchX ?? ev.pitchPos?.x ?? 52.5),
+        y: Number(ev.pitchY ?? ev.pitchPos?.y ?? 34),
+      },
+      zone: mapGpuZone(ev.zone),
+      severity: type === 'GOAL' || type === 'RED_CARD' ? 'critical' : type === 'TURNOVER_LOST' || type === 'FOUL' ? 'high' : 'medium',
+      tags: ['GPU-IA', ev.zone ? String(ev.zone) : 'tactical'],
+      aiConfidence: Number(ev.aiConfidence ?? 0.85),
+      feedbackStatus: 'pending',
+      source: 'video-ai',
+    };
+  });
+}
+
 type VideoQuality = '720p' | '1080p';
 
 export const VideoUploader: React.FC<VideoUploaderProps> = ({
   isOpen,
   onClose,
   onVideoFileSelected,
+  onGpuAnalysisComplete,
   onLiveStreamConnected,
   onRestoreDemo,
 }) => {
   const [activeTab, setActiveTab] = useState<'upload' | 'live'>('upload');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
+
+  // Configuración opcional de análisis real en Servidor GPU (python_pipeline/api_server.py)
+  const [enableGpuAnalysis, setEnableGpuAnalysis] = useState(false);
+  const [gpuServerUrl, setGpuServerUrl] = useState<string>(
+    () => localStorage.getItem('camilytics_gpu_url') || 'http://localhost:8000'
+  );
+  const [gpuApiToken, setGpuApiToken] = useState<string>(
+    () => localStorage.getItem('camilytics_gpu_token') || ''
+  );
+  const [isAnalyzingGpu, setIsAnalyzingGpu] = useState(false);
+  const [gpuProgress, setGpuProgress] = useState(0);
+  const [gpuJobStatus, setGpuJobStatus] = useState<string | null>(null);
 
   // Selector de cámara real (celular trasera/frontal, USB, capturadora HDMI, DroidCam, OBS)
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
@@ -79,7 +166,7 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 
   if (!isOpen) return null;
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -94,7 +181,77 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
     setErrorMsg(null);
     const objectUrl = URL.createObjectURL(file);
     onVideoFileSelected(file, objectUrl);
-    onClose();
+
+    if (!enableGpuAnalysis) {
+      onClose();
+      return;
+    }
+
+    const baseUrl = gpuServerUrl.trim().replace(/\/+$/, '');
+    if (!baseUrl) {
+      setErrorMsg('Introduce la URL del servidor GPU (ej. http://localhost:8000). El vídeo ya quedó cargado en el reproductor.');
+      return;
+    }
+
+    localStorage.setItem('camilytics_gpu_url', baseUrl);
+    if (gpuApiToken.trim()) {
+      localStorage.setItem('camilytics_gpu_token', gpuApiToken.trim());
+    } else {
+      localStorage.removeItem('camilytics_gpu_token');
+    }
+
+    setIsAnalyzingGpu(true);
+    setGpuProgress(5);
+    setGpuJobStatus('Subiendo vídeo al servidor GPU...');
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const headers: Record<string, string> = {};
+      if (gpuApiToken.trim()) headers['X-API-Key'] = gpuApiToken.trim();
+
+      const startRes = await fetch(`${baseUrl}/api/analyze`, {
+        method: 'POST',
+        headers,
+        body: formData,
+      });
+      const startData = await startRes.json().catch(() => ({}));
+      if (!startRes.ok || !startData.jobId) {
+        throw new Error(startData.detail || `Error HTTP ${startRes.status} al iniciar análisis GPU.`);
+      }
+
+      const jobId = startData.jobId as string;
+      let done = false;
+      while (!done) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const pollRes = await fetch(`${baseUrl}/api/jobs/${jobId}`, { headers });
+        const job = await pollRes.json().catch(() => ({}));
+        if (!pollRes.ok) {
+          throw new Error(job.detail || `Error HTTP ${pollRes.status} consultando el estado.`);
+        }
+        setGpuProgress(Math.max(5, Math.min(100, Math.round((job.progress || 0) * 100))));
+        setGpuJobStatus(job.message || 'Procesando en GPU...');
+
+        if (job.status === 'done') {
+          done = true;
+          const mapped = mapGpuEventsToMatchEvents(job.result?.events || []);
+          onGpuAnalysisComplete?.(mapped, job.result?.warnings);
+          setIsAnalyzingGpu(false);
+          onClose();
+        } else if (job.status === 'error') {
+          throw new Error(job.error || 'El motor GPU devolvió un error al procesar el vídeo.');
+        }
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo conectar con el servidor GPU.';
+      setErrorMsg(
+        `No se pudo completar el análisis GPU (${msg}). El vídeo ya está cargado: puedes analizarlo manualmente o cerrar este modal.`
+      );
+      setIsAnalyzingGpu(false);
+    }
   };
 
   const handleStartCamera = async () => {
@@ -235,6 +392,7 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
                 type="file"
                 accept="video/mp4,video/webm,video/quicktime,video/*"
                 className="hidden"
+                disabled={isAnalyzingGpu}
                 onChange={handleFileUpload}
               />
               <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform shadow-lg group-hover:shadow-emerald-500/20 group-hover:border-emerald-500/30">
@@ -249,6 +407,79 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
                 </p>
               </div>
             </label>
+
+            {/* Pipeline IA Real en Servidor GPU (YOLO + ByteTrack + Zonas) */}
+            <div className="bg-slate-950/75 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2.5">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div className="flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-slate-100">
+                      ⚡ Analizar automáticamente en Servidor GPU (YOLO + Zonas)
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Envía el vídeo a tu servidor Python (`api_server.py`) para detectar jugadores, faltas, goles y pérdidas por zona.
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={enableGpuAnalysis}
+                  disabled={isAnalyzingGpu}
+                  onChange={(e) => setEnableGpuAnalysis(e.target.checked)}
+                  className="w-4 h-4 accent-cyan-400 rounded"
+                />
+              </label>
+
+              {enableGpuAnalysis && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-800/80">
+                  <div className="sm:col-span-2">
+                    <label className="text-[11px] text-slate-400 font-semibold block mb-1">
+                      URL del Servidor GPU
+                    </label>
+                    <input
+                      type="text"
+                      value={gpuServerUrl}
+                      disabled={isAnalyzingGpu}
+                      onChange={(e) => setGpuServerUrl(e.target.value)}
+                      placeholder="http://localhost:8000"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-400 font-semibold block mb-1">
+                      API Key (opcional)
+                    </label>
+                    <input
+                      type="password"
+                      value={gpuApiToken}
+                      disabled={isAnalyzingGpu}
+                      onChange={(e) => setGpuApiToken(e.target.value)}
+                      placeholder="X-API-Key"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {isAnalyzingGpu && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between text-xs text-cyan-300 font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      {gpuJobStatus || 'Procesando...'}
+                    </span>
+                    <span className="font-mono">{gpuProgress}%</span>
+                  </div>
+                  <div className="h-2 bg-slate-900 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
+                      style={{ width: `${gpuProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
