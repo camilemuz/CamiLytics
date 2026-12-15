@@ -667,6 +667,13 @@ export const App: React.FC = () => {
   }, []);
 
   // Capturar snapshot del fotograma activo (para Enseñar Jugada / Captura HD)
+  const isPlayerView = viewMode === 'player';
+
+  // En vista Jugador no existe el Modo Cancha (es una herramienta de edición del entrenador)
+  useEffect(() => {
+    if (isPlayerView) setIsTouchlineMode(false);
+  }, [isPlayerView]);
+
   const lastSnapshotRef = useRef<{ imageBase64: string; timestamp: number } | undefined>(undefined);
 
   // Guardar continuamente el último fotograma del video para que el Coach IA pueda "ver" la jugada actual
@@ -1468,10 +1475,14 @@ export const App: React.FC = () => {
         savedMatchesCount={savedMatchesCount}
         onOpenHalftime={() => setIsHalftimeOpen(true)}
         isTouchlineMode={isTouchlineMode}
-        onToggleTouchlineMode={() => {
-          setIsTouchlineMode((prev) => !prev);
-          setActiveTab('analyzer');
-        }}
+        onToggleTouchlineMode={
+          isPlayerView
+            ? undefined
+            : () => {
+                setIsTouchlineMode((prev) => !prev);
+                setActiveTab('analyzer');
+              }
+        }
         onOpenCloudTeam={() => setIsCloudTeamOpen(true)}
         cloudUserEmail={authUser?.email || null}
         cloudTeamName={activeCloudTeam?.name || null}
@@ -1569,6 +1580,7 @@ export const App: React.FC = () => {
               {/* Left / Central Column (8 Cols) */}
               <div className="xl:col-span-8 flex flex-col gap-3">
                 {/* Barra de Control IA (Vídeo Real, En Vivo, Cámara Móvil, Zonas 1-2-3, Enseñar Jugada) */}
+                {!isPlayerView && (
                 <AiVisionControlBar
                   mediaMode={mediaMode}
                   cameraMode={trainingProfile.cameraMode}
@@ -1601,8 +1613,10 @@ export const App: React.FC = () => {
                   onSaveCurrentMatch={handleSaveCurrentMatch}
                   saveStatusMessage={saveStatusMessage}
                 />
+                )}
 
                 {/* Toolbar de Dibujo Táctico + Anclar al Clip + Atajos */}
+                {!isPlayerView && (
                 <TelestratorToolbar
                   currentTool={activeTool}
                   setCurrentTool={setActiveTool}
@@ -1625,6 +1639,7 @@ export const App: React.FC = () => {
                   anchoredToast={anchoredToast}
                   onOpenShortcuts={() => setIsShortcutsOpen(true)}
                 />
+                )}
 
                 {/* Reproductor de Vídeo Real / En Vivo / Demo con AI Follow Cam, Zonas y Telestrator */}
                 <VideoPlayer
@@ -1722,10 +1737,10 @@ export const App: React.FC = () => {
                       setIsExportOpen(true);
                     }}
                     activeEventId={activeEventId}
-                    onConfirmEvent={handleConfirmEvent}
-                    onCorrectEvent={handleCorrectEvent}
-                    onRejectEvent={handleRejectEvent}
-                    onAssignPlayer={handleAssignPlayer}
+                    onConfirmEvent={isPlayerView ? undefined : handleConfirmEvent}
+                    onCorrectEvent={isPlayerView ? undefined : handleCorrectEvent}
+                    onRejectEvent={isPlayerView ? undefined : handleRejectEvent}
+                    onAssignPlayer={isPlayerView ? undefined : handleAssignPlayer}
                     onAddClipToPlaylist={handleAddClipToPlaylist}
                   />
                 </div>
@@ -1814,6 +1829,7 @@ export const App: React.FC = () => {
                 onSelectEvent={handlePlayClip}
               />
 
+              {!isPlayerView && (
               <PlaylistStudio
                 matchId={match.id}
                 matchTitle={match.title}
@@ -1828,6 +1844,7 @@ export const App: React.FC = () => {
                 onStopPlaylistPlayback={handleStopPlaylistPlayback}
                 onPlaySingleClip={handlePlayClip}
               />
+              )}
             </div>
             <div className="lg:col-span-5">
               <EventClips
@@ -1839,10 +1856,10 @@ export const App: React.FC = () => {
                   setIsExportOpen(true);
                 }}
                 activeEventId={activeEventId}
-                onConfirmEvent={handleConfirmEvent}
-                onCorrectEvent={handleCorrectEvent}
-                onRejectEvent={handleRejectEvent}
-                onAssignPlayer={handleAssignPlayer}
+                onConfirmEvent={isPlayerView ? undefined : handleConfirmEvent}
+                onCorrectEvent={isPlayerView ? undefined : handleCorrectEvent}
+                onRejectEvent={isPlayerView ? undefined : handleRejectEvent}
+                onAssignPlayer={isPlayerView ? undefined : handleAssignPlayer}
                 onAddClipToPlaylist={handleAddClipToPlaylist}
               />
             </div>

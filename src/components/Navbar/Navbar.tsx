@@ -239,7 +239,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenTeamSettings}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-all"
+            className={`${isPlayer ? 'hidden' : 'flex'} items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-all`}
             title="Ajustes de Equipo"
           >
             <Settings className="w-4 h-4 text-slate-400" />
@@ -316,7 +316,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenUpload}
-            className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-all"
+            className={`${isPlayer ? 'hidden' : 'flex'} items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-all`}
             title="Cargar vídeo de partido o iniciar cámara en vivo"
           >
             <UploadCloud className="w-4 h-4 text-emerald-400" />
