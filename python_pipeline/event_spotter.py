@@ -4,10 +4,79 @@ Aplica análisis cinemático sobre las trayectorias de los jugadores y el balón
 """
 
 import math
+from typing import List, Dict, Any, Optional
+from sn_spotting_adapter import SoccerNetSpottingAdapter
+from footpass_adapter import FootpassActionAdapter
 
 class EventSpotter:
-    def __init__(self):
+    def __init__(self, min_sn_confidence: float = 0.45, min_fp_confidence: float = 0.40):
         self.events = []
+        self.sn_adapter = SoccerNetSpottingAdapter(min_confidence=min_sn_confidence)
+        self.fp_adapter = FootpassActionAdapter(min_confidence=min_fp_confidence)
+
+    def merge_soccernet_predictions(
+        self,
+        predictions: List[Dict[str, Any]],
+        default_team: str = "home",
+    ) -> List[Dict[str, Any]]:
+        """
+        Integra predicciones de SoccerNet (sn-spotting) en la lista de eventos.
+        """
+        sn_events = self.sn_adapter.convert_predictions(predictions, default_team=default_team)
+        self.events.extend(sn_events)
+        self.events.sort(key=lambda e: e.get("timestamp", 0))
+        return sn_events
+
+    def merge_footpass_predictions(
+        self,
+        actions: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """
+        Integra acciones centradas en el jugador de FOOTPASS.
+        """
+        fp_events = self.fp_adapter.convert_actions(actions)
+        self.events.extend(fp_events)
+        self.events.sort(key=lambda e: e.get("timestamp", 0))
+        return fp_events
+
+    def run_hybrid_spotting(
+        self,
+        sn_predictions: Optional[List[Dict[str, Any]]] = None,
+        footpass_actions: Optional[List[Dict[str, Any]]] = None,
+        default_team: str = "home",
+        dedup_window_sec: float = 2.5,
+    ) -> List[Dict[str, Any]]:
+        """
+        Motor híbrido unificado: combina eventos macro (sn-spotting),
+        acciones por jugador (FOOTPASS) y reglas cinemáticas, eliminando duplicados.
+        """
+        if sn_predictions:
+            self.merge_soccernet_predictions(sn_predictions, default_team=default_team)
+        if footpass_actions:
+            self.merge_footpass_predictions(footpass_actions)
+
+        self.events.sort(key=lambda e: e.get("timestamp", 0))
+        deduped: List[Dict[str, Any]] = []
+
+        for ev in self.events:
+            duplicate = False
+            for idx, existing in enumerate(deduped):
+                if (
+                    existing.get("type") == ev.get("type")
+                    and abs(existing.get("timestamp", 0) - ev.get("timestamp", 0)) <= dedup_window_sec
+                ):
+                    # Priorizar el evento con primaryPlayerId o mayor confianza
+                    ev_score = ev.get("aiConfidence", 0) + (0.1 if ev.get("primaryPlayerId") else 0)
+                    ex_score = existing.get("aiConfidence", 0) + (0.1 if existing.get("primaryPlayerId") else 0)
+                    if ev_score > ex_score:
+                        deduped[idx] = ev
+                    duplicate = True
+                    break
+            if not duplicate:
+                deduped.append(ev)
+
+        self.events = deduped
+        return self.events
 
     def check_foul(self, prev_ball, curr_ball, players_in_frame, timestamp):
         """
