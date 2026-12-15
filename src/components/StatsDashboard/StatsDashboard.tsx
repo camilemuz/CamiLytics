@@ -1,15 +1,71 @@
-import React from 'react';
-import { TeamStats } from '../../types/match';
+import React, { useMemo, useState } from 'react';
+import { TeamStats, PlayerStats } from '../../types/match';
+import { MatchEvent } from '../../types/events';
 
 interface StatsDashboardProps {
   homeTeam: TeamStats;
   awayTeam: TeamStats;
+  events?: MatchEvent[];
+  players?: PlayerStats[];
 }
 
 export const StatsDashboard: React.FC<StatsDashboardProps> = ({
   homeTeam,
-  awayTeam
+  awayTeam,
+  events = [],
+  players = [],
 }) => {
+  const [selectedFilter, setSelectedFilter] = useState<string>('ALL');
+
+  const playerOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; number?: number }>();
+    for (const p of players) {
+      map.set(p.id, { key: p.id, label: `#${p.number} ${p.name}`, number: p.number });
+    }
+    for (const ev of events) {
+      if (ev.feedbackStatus === 'rejected') continue;
+      if (ev.primaryPlayerId && map.has(ev.primaryPlayerId)) continue;
+      if (ev.primaryPlayerNumber != null) {
+        const key = `num:${ev.primaryPlayerNumber}`;
+        if (!map.has(key)) {
+          map.set(key, {
+            key,
+            label: ev.primaryPlayerName || `Jugador #${ev.primaryPlayerNumber}`,
+            number: ev.primaryPlayerNumber,
+          });
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => (a.number ?? 999) - (b.number ?? 999));
+  }, [players, events]);
+
+  const zonalCounts = useMemo(() => {
+    const empty = () => ({ rec: 0, loss: 0 });
+    const result = { ZONA_1: empty(), ZONA_2: empty(), ZONA_3: empty() };
+    const selectedOpt = playerOptions.find((o) => o.key === selectedFilter);
+
+    for (const ev of events) {
+      if (ev.feedbackStatus === 'rejected') continue;
+      if (selectedFilter !== 'ALL') {
+        const matchesId = ev.primaryPlayerId && ev.primaryPlayerId === selectedFilter;
+        const matchesNum =
+          selectedOpt?.number != null && ev.primaryPlayerNumber === selectedOpt.number;
+        if (!matchesId && !matchesNum) continue;
+      }
+      const zone = ev.zone || 'ZONA_2';
+      if (ev.type === 'INTERCEPTION') {
+        result[zone].rec += 1;
+      } else if (
+        ev.type === 'TURNOVER_LOST' ||
+        ev.type === 'BAD_PASS' ||
+        ev.type === 'BAD_CROSS' ||
+        ev.type === 'BAD_HEADER'
+      ) {
+        result[zone].loss += 1;
+      }
+    }
+    return result;
+  }, [events, selectedFilter, playerOptions]);
   const StatBar = ({
     label,
     homeVal,
@@ -126,31 +182,42 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
         />
       </div>
 
-      {/* Analítica Táctica Zonal (sn-spotting + FOOTPASS) */}
-      <div className="mt-4 pt-3 border-t border-slate-800/80">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
+      {/* Analítica Táctica Zonal en Vivo por Jugador */}
+      <div className="mt-4 pt-3 border-t border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
             Analítica Zonal IA (3 Tercios)
           </span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
-            FOOTPASS + Zonal
-          </span>
+          <select
+            aria-label="Filtrar analítica zonal por jugador"
+            value={selectedFilter}
+            onChange={(e) => setSelectedFilter(e.target.value)}
+            className="bg-[#0B0F17] border border-white/15 rounded-lg px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-emerald-400"
+          >
+            <option value="ALL">Todos los jugadores</option>
+            {playerOptions.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
+
         <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
-          <div className="bg-slate-900/80 border border-slate-800 rounded p-2">
-            <div className="text-slate-400 font-semibold mb-1">Inicio</div>
-            <div className="text-emerald-400 font-mono font-bold">3 Rec.</div>
-            <div className="text-rose-400 font-mono text-[10px]">1 Pérd.</div>
+          <div className="bg-[#0B0F17] border border-white/10 rounded-lg p-2">
+            <div className="text-zinc-400 font-semibold mb-1">Inicio</div>
+            <div className="text-emerald-400 font-mono font-bold">{zonalCounts.ZONA_1.rec} Rec.</div>
+            <div className="text-rose-400 font-mono text-[10px]">{zonalCounts.ZONA_1.loss} Pérd.</div>
           </div>
-          <div className="bg-slate-900/80 border border-emerald-500/30 rounded p-2">
-            <div className="text-slate-200 font-semibold mb-1">Zona Media</div>
-            <div className="text-emerald-400 font-mono font-bold">8 Rec.</div>
-            <div className="text-rose-400 font-mono text-[10px]">2 Pérd.</div>
+          <div className="bg-[#0B0F17] border border-emerald-500/30 rounded-lg p-2">
+            <div className="text-zinc-200 font-semibold mb-1">Zona Media</div>
+            <div className="text-emerald-400 font-mono font-bold">{zonalCounts.ZONA_2.rec} Rec.</div>
+            <div className="text-rose-400 font-mono text-[10px]">{zonalCounts.ZONA_2.loss} Pérd.</div>
           </div>
-          <div className="bg-slate-900/80 border border-rose-500/30 rounded p-2">
-            <div className="text-slate-200 font-semibold mb-1">Finalización</div>
-            <div className="text-emerald-400 font-mono font-bold">2 Rec.</div>
-            <div className="text-rose-400 font-mono text-[10px]">4 Pérd.</div>
+          <div className="bg-[#0B0F17] border border-rose-500/30 rounded-lg p-2">
+            <div className="text-zinc-200 font-semibold mb-1">Finalización</div>
+            <div className="text-emerald-400 font-mono font-bold">{zonalCounts.ZONA_3.rec} Rec.</div>
+            <div className="text-rose-400 font-mono text-[10px]">{zonalCounts.ZONA_3.loss} Pérd.</div>
           </div>
         </div>
       </div>

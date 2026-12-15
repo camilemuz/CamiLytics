@@ -256,7 +256,7 @@ POLÍTICA DE DETECCIÓN:
     }
 
     parts.push({
-      text: 'Identifica las referencias visuales del campo, el encuadre actual de la cámara (viewportStartX..viewportEndX), la zona real (ZONA_1, ZONA_2 o ZONA_3) y todas las acciones técnicas/tácticas ocurridas.',
+      text: 'Identifica las referencias visuales del campo, el encuadre actual de la cámara (viewportStartX..viewportEndX), la zona real (ZONA_1, ZONA_2 o ZONA_3) y todas las acciones ocurridas. Prioriza detectar errores técnicos (TURNOVER_LOST cuando un jugador pierde el balón, BAD_PASS, BAD_CROSS, BAD_HEADER) y recuperaciones (INTERCEPTION). Cuando se vea el dorsal en la camiseta, incluye playerNumber.',
     });
 
     const response = await ai.models.generateContent({
@@ -334,6 +334,10 @@ POLÍTICA DE DETECCIÓN:
                   team: {
                     type: Type.STRING,
                     enum: ['home', 'away'],
+                  },
+                  playerNumber: {
+                    type: Type.INTEGER,
+                    description: 'Dorsal visible en la camiseta del jugador protagonista (ej. 6), si se distingue.',
                   },
                   confidence: {
                     type: Type.NUMBER,

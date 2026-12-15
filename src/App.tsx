@@ -2057,7 +2057,12 @@ export const App: React.FC = () => {
                 aiBallPos={aiBallPos}
                 isRealVideoMode={mediaMode !== 'demo'}
               />
-              <StatsDashboard homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+              <StatsDashboard
+                homeTeam={match.homeTeam}
+                awayTeam={match.awayTeam}
+                events={match.events}
+                players={match.players}
+              />
             </div>
             <div className="lg:col-span-6">
               <PlayerRoster

@@ -37,6 +37,7 @@ interface RawDetection {
   title: string;
   description: string;
   team: 'home' | 'away';
+  playerNumber?: number;
   confidence: number;
   pitchX: number;
   pitchY: number;
@@ -251,7 +252,9 @@ export async function analyzeFrameSequenceWithAI(params: {
       clipStart: Math.max(0, ts - 3),
       clipEnd: ts + 5,
       team: d.team === 'away' ? 'away' : 'home',
-      primaryPlayerId: '',
+      primaryPlayerId: d.playerNumber ? `P${d.playerNumber}` : '',
+      primaryPlayerNumber: d.playerNumber,
+      primaryPlayerName: d.playerNumber ? `Jugador #${d.playerNumber}` : undefined,
       pitchPos: {
         x: Math.max(0, Math.min(105, Number(d.pitchX) || 52.5)),
         y: Math.max(0, Math.min(68, Number(d.pitchY) || 34)),
