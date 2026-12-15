@@ -657,6 +657,26 @@ export const App: React.FC = () => {
   }, []);
 
   // Capturar snapshot del fotograma activo (para Enseñar Jugada / Captura HD)
+  const lastSnapshotRef = useRef<{ imageBase64: string; timestamp: number } | undefined>(undefined);
+
+  // Guardar continuamente el último fotograma del video para que el Coach IA pueda "ver" la jugada actual
+  useEffect(() => {
+    if (activeTab === 'ai-coach') return;
+    const grab = () => {
+      const vid = videoElementRef.current;
+      if (vid && vid.videoWidth > 0) {
+        const cap = captureFrameFromSource(vid, vid.currentTime, 960, 0.8);
+        if (cap) lastSnapshotRef.current = { imageBase64: cap.imageBase64, timestamp: vid.currentTime };
+      }
+    };
+    grab();
+    const id = window.setInterval(grab, 1000);
+    return () => {
+      grab();
+      window.clearInterval(id);
+    };
+  }, [activeTab]);
+
   const captureCurrentThumbnail = useCallback((): string | undefined => {
     if ((mediaMode === 'video' || mediaMode === 'live') && videoElementRef.current) {
       const cap = captureFrameFromSource(videoElementRef.current, currentTime, 480, 0.7);
@@ -1853,7 +1873,12 @@ export const App: React.FC = () => {
 
         {/* Tab 5: AI Coach Assistant */}
         {activeTab === 'ai-coach' && (
-          <TacticalAiAssistant match={match} trainingProfile={trainingProfile} />
+          <TacticalAiAssistant
+            match={match}
+            trainingProfile={trainingProfile}
+            currentTime={currentTime}
+            getFrameSnapshot={() => lastSnapshotRef.current}
+          />
         )}
 
         {/* Tab 6: Audit & Quality Report */}

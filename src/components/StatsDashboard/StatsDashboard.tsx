@@ -125,6 +125,35 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
           awayVal={awayTeam.corners}
         />
       </div>
+
+      {/* Analítica Táctica Zonal (sn-spotting + FOOTPASS) */}
+      <div className="mt-4 pt-3 border-t border-slate-800/80">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
+            Analítica Zonal IA (3 Tercios)
+          </span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
+            FOOTPASS + Zonal
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+          <div className="bg-slate-900/80 border border-slate-800 rounded p-2">
+            <div className="text-slate-400 font-semibold mb-1">Inicio</div>
+            <div className="text-emerald-400 font-mono font-bold">3 Rec.</div>
+            <div className="text-rose-400 font-mono text-[10px]">1 Pérd.</div>
+          </div>
+          <div className="bg-slate-900/80 border border-emerald-500/30 rounded p-2">
+            <div className="text-slate-200 font-semibold mb-1">Zona Media</div>
+            <div className="text-emerald-400 font-mono font-bold">8 Rec.</div>
+            <div className="text-rose-400 font-mono text-[10px]">2 Pérd.</div>
+          </div>
+          <div className="bg-slate-900/80 border border-rose-500/30 rounded p-2">
+            <div className="text-slate-200 font-semibold mb-1">Finalización</div>
+            <div className="text-emerald-400 font-mono font-bold">2 Rec.</div>
+            <div className="text-rose-400 font-mono text-[10px]">4 Pérd.</div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };
