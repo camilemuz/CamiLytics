@@ -20,7 +20,7 @@ interface TacticalAiAssistantProps {
 }
 
 const GEMINI_KEY_STORAGE = 'camilytics_gemini_api_key';
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const COACH_SYSTEM_PROMPT = `Eres el Analista Táctico Principal de CamiLytics AI, un experto de élite en fútbol (nivel staff técnico de Champions League).
 Hablas en español, claro y directo, como un asistente de vídeo-análisis profesional.
