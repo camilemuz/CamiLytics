@@ -101,13 +101,22 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="bg-[#0D111A]/95 backdrop-blur-md border-b border-white/10 px-3 sm:px-5 z-30 sticky top-0">
       <div className="h-14 flex items-center justify-between gap-3">
-        {/* Left: Clean Veo-style Brand & Match Title */}
+        {/* Left: Brand Logo & Match Title */}
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="font-bold text-base sm:text-lg tracking-tight text-white">
-              CamiLytics
-            </span>
-            <span className="w-2 h-2 rounded-full bg-[#22C55E]" aria-hidden="true" />
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="bg-white/95 px-2 py-0.5 rounded-lg shadow-sm ring-1 ring-white/20 shrink-0 flex items-center">
+              <img
+                src="/camilnet-logo.png"
+                alt="Camilnet"
+                className="h-7 w-auto object-contain"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="font-bold text-base sm:text-lg tracking-tight text-white">
+                CamiLytics
+              </span>
+              <span className="w-2 h-2 rounded-full bg-[#22C55E]" aria-hidden="true" />
+            </div>
           </div>
           <span className="hidden sm:inline text-zinc-600">/</span>
           <p className="hidden sm:block text-xs text-zinc-400 font-medium truncate max-w-[160px] md:max-w-[240px]">
