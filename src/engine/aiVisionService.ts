@@ -169,36 +169,7 @@ export async function analyzeFrameSequenceWithAI(params: {
 }): Promise<SequenceAnalysisResult> {
   const { frames, mode, trainingProfile, previousContext = null, teamContext } = params;
 
-  const response = await fetch('/api/ai/analyze-sequence', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      frames,
-      mode,
-      cameraMode: trainingProfile.cameraMode,
-      attackDirection: trainingProfile.attackDirection,
-      previousContext,
-      sensitivity: trainingProfile.sensitivity,
-      teamContext,
-      customDefinitions: trainingProfile.customDefinitions,
-      trainingExamples: trainingProfile.examples.slice(0, 12).map((ex) => ({
-        id: ex.id,
-        label: ex.label,
-        zone: ex.zone,
-        feedbackType: ex.feedbackType,
-        originalPrediction: ex.originalPrediction,
-        coachNote: ex.coachNote,
-        imageBase64: ex.imageBase64,
-      })),
-    }),
-  });
-
-  if (!response.ok) {
-    const errBody = await response.json().catch(() => ({}));
-    throw new Error(errBody.error || `Error del servidor IA (${response.status})`);
-  }
-
-  const data = (await response.json()) as {
+  type SequenceResponsePayload = {
     currentZone: PitchZone;
     zoneConfidence?: number;
     detectedLandmark?: string;
@@ -210,6 +181,131 @@ export async function analyzeFrameSequenceWithAI(params: {
     ballPitchY: number;
     detections: RawDetection[];
   };
+
+  let data: SequenceResponsePayload | null = null;
+  const geminiKey =
+    typeof window !== 'undefined' ? localStorage.getItem('camilytics_gemini_api_key') : null;
+
+  if (geminiKey) {
+    const sampleFrames = frames.slice(0, 4);
+    const promptText = `Analiza esta secuencia de fútbol (${sampleFrames
+      .map((f) => `${f.timestamp.toFixed(1)}s`)
+      .join(', ')}). Equipo local: ${teamContext.homeName} (${teamContext.homeColor}), visitante: ${
+      teamContext.awayName
+    } (${teamContext.awayColor}). Dirección ataque: ${trainingProfile.attackDirection}. Cámara: ${
+      trainingProfile.cameraMode
+    }.
+Devuelve SOLO JSON válido con este formato exacto:
+{
+  "currentZone": "ZONA_1" | "ZONA_2" | "ZONA_3",
+  "zoneConfidence": 0.0-1.0,
+  "detectedLandmark": "ej. Línea de mediocampo / Área grande",
+  "cameraPan": "left" | "right" | "static" | "zoom-in",
+  "viewportStartX": 0-100,
+  "viewportEndX": 10-105,
+  "zoneReasoning": "breve explicación en español de la zona que se ve",
+  "ballPitchX": 0-105,
+  "ballPitchY": 0-68,
+  "detections": [
+    {
+      "timestamp": ${sampleFrames[Math.floor(sampleFrames.length / 2)]?.timestamp ?? 0},
+      "actionType": "BAD_PASS" | "TURNOVER_LOST" | "BAD_CROSS" | "BAD_HEADER" | "LONG_PASS" | "GOOD_THROUGH_BALL" | "GOOD_CROSS" | "FOUL" | "GOAL" | "SHOT_ON_TARGET" | "SHOT_OFF_TARGET" | "CORNER_KICK" | "OFFSIDE" | "INTERCEPTION" | "KEY_PASS" | "TACTICAL_GAP",
+      "zone": "ZONA_1" | "ZONA_2" | "ZONA_3",
+      "team": "home" | "away",
+      "title": "título corto en español",
+      "description": "qué ocurre en la jugada",
+      "confidence": 0.0-1.0,
+      "pitchX": 0-105,
+      "pitchY": 0-68,
+      "severity": "low" | "medium" | "high" | "critical",
+      "coachTip": "consejo táctico breve"
+    }
+  ]
+}`;
+
+    const parts: Record<string, unknown>[] = [{ text: promptText }];
+    for (const f of sampleFrames) {
+      parts.push({
+        inline_data: {
+          mime_type: 'image/jpeg',
+          data: f.imageBase64.replace(/^data:image\/jpeg;base64,/, ''),
+        },
+      });
+    }
+
+    const gemRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+        geminiKey
+      )}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+        }),
+      }
+    );
+
+    const gemJson = await gemRes.json().catch(() => ({}));
+    if (!gemRes.ok) {
+      const msg = gemJson?.error?.message || `Error de Gemini (${gemRes.status})`;
+      throw new Error(msg);
+    }
+
+    const rawText = (gemJson?.candidates?.[0]?.content?.parts || [])
+      .map((p: { text?: string }) => p.text || '')
+      .join('')
+      .trim()
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    try {
+      data = JSON.parse(rawText) as SequenceResponsePayload;
+    } catch {
+      throw new Error('Gemini no devolvió un JSON válido al analizar la escena. Inténtalo de nuevo.');
+    }
+  } else {
+    const response = await fetch('/api/ai/analyze-sequence', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        frames,
+        mode,
+        cameraMode: trainingProfile.cameraMode,
+        attackDirection: trainingProfile.attackDirection,
+        previousContext,
+        sensitivity: trainingProfile.sensitivity,
+        teamContext,
+        customDefinitions: trainingProfile.customDefinitions,
+        trainingExamples: trainingProfile.examples.slice(0, 12).map((ex) => ({
+          id: ex.id,
+          label: ex.label,
+          zone: ex.zone,
+          feedbackType: ex.feedbackType,
+          originalPrediction: ex.originalPrediction,
+          coachNote: ex.coachNote,
+          imageBase64: ex.imageBase64,
+        })),
+      }),
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error(
+        'Para analizar el vídeo con IA desde la web, conecta tu clave gratuita de Gemini en la pestaña "Asistente" (o inicia el servidor local).'
+      );
+    }
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      throw new Error(errBody.error || `Error del servidor IA (${response.status})`);
+    }
+
+    data = (await response.json()) as SequenceResponsePayload;
+  }
 
   const midFrameThumb = frames[Math.floor(frames.length / 2)]?.imageBase64;
   const baseTimestamp = frames[Math.floor(frames.length / 2)]?.timestamp ?? 0;
