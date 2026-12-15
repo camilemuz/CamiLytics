@@ -17,7 +17,68 @@ interface TacticalAiAssistantProps {
   trainingProfile?: AITrainingProfile;
   currentTime?: number;
   getFrameSnapshot?: () => { imageBase64: string; timestamp: number } | undefined;
+  compact?: boolean;
 }
+
+function renderInlineFormatting(text: string): React.ReactNode[] {
+  const cleaned = text.replace(/\*{3,}/g, '**');
+  const tokens = cleaned.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return tokens.map((tok, idx) => {
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+      return (
+        <strong key={idx} className="text-white font-semibold">
+          {tok.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
+      return (
+        <span key={idx} className="text-emerald-300 font-medium">
+          {tok.slice(1, -1)}
+        </span>
+      );
+    }
+    return tok.replace(/\*/g, '');
+  });
+}
+
+const FormattedMessage: React.FC<{ text: string }> = ({ text }) => {
+  const lines = text.split('\n');
+  return (
+    <div className="space-y-1.5 text-[13px] leading-relaxed text-zinc-200">
+      {lines.map((raw, idx) => {
+        const line = raw.trim();
+        if (!line) return <div key={idx} className="h-1" />;
+
+        // Bullet line (- ... or • ...)
+        if (/^[-•]\s+/.test(line)) {
+          const body = line.replace(/^[-•]\s+/, '');
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-2 shrink-0" />
+              <div className="flex-1">{renderInlineFormatting(body)}</div>
+            </div>
+          );
+        }
+
+        // Section heading (e.g. ***Qué veo ahora**: or **Diagnóstico táctico**:)
+        const plain = line.replace(/\*/g, '').trim();
+        if (plain.endsWith(':') && plain.length <= 60) {
+          return (
+            <div
+              key={idx}
+              className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 pt-2 first:pt-0 border-b border-white/5 pb-1"
+            >
+              {plain.slice(0, -1)}
+            </div>
+          );
+        }
+
+        return <p key={idx}>{renderInlineFormatting(line)}</p>;
+      })}
+    </div>
+  );
+};
 
 const GEMINI_KEY_STORAGE = 'camilytics_gemini_api_key';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -82,6 +143,7 @@ export const TacticalAiAssistant: React.FC<TacticalAiAssistantProps> = ({
   trainingProfile,
   currentTime = 0,
   getFrameSnapshot,
+  compact = false,
 }) => {
   const validEvents = match.events.filter((e) => e.feedbackStatus !== 'rejected');
 
@@ -201,69 +263,12 @@ MOMENTO DEL VÍDEO: ${Math.round(frameTime ?? currentTime)}s${frameTime === unde
     (actionCounts['Buen Centro'] || 0) +
     (actionCounts['Pase Largo'] || 0);
 
-  return (
-    <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-2xl flex flex-col gap-5">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-cyan-400 to-emerald-500 flex items-center justify-center text-slate-950 font-black shadow-lg shadow-emerald-500/20">
-            <Bot className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-extrabold text-white flex items-center gap-2">
-              Asistente Táctico IA & Informes por Zonas
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                IA REAL ACTIVA
-              </span>
-            </h2>
-            <p className="text-xs text-slate-400">
-              Análisis basado en las 7 acciones técnicas detectadas y distribución en Zona 1 (Inicial), Zona 2 (Creación) y Zona 3 (Finalización).
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Dynamic Insights Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-slate-950/60 p-4 rounded-xl border border-slate-800 flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Acciones Positivas ({positivesCount})</span>
-          </div>
-          <ul className="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
-            <li>Buenas Habilitaciones: <strong>{actionCounts['Buena Habilitación'] || 0}</strong></li>
-            <li>Buenos Centros: <strong>{actionCounts['Buen Centro'] || 0}</strong></li>
-            <li>Pases Largos / Cambios de orientación: <strong>{actionCounts['Pase Largo'] || 0}</strong></li>
-          </ul>
-        </div>
-
-        <div className="bg-slate-950/60 p-4 rounded-xl border border-slate-800 flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-rose-400 text-xs font-bold uppercase tracking-wider">
-            <AlertCircle className="w-4 h-4" />
-            <span>Errores Técnicos ({errorsCount})</span>
-          </div>
-          <ul className="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
-            <li>Malos Pases: <strong>{actionCounts['Mal Pase'] || 0}</strong> · Pérdidas: <strong>{actionCounts['Pérdida de Balón'] || 0}</strong></li>
-            <li>Malos Centros: <strong>{actionCounts['Mal Centro'] || 0}</strong></li>
-            <li>Malos Cabeceos: <strong>{actionCounts['Mal Cabeceo'] || 0}</strong></li>
-          </ul>
-        </div>
-
-        <div className="bg-slate-950/60 p-4 rounded-xl border border-slate-800 flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider">
-            <Lightbulb className="w-4 h-4" />
-            <span>Actividad por Zonas del Campo</span>
-          </div>
-          <ul className="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
-            <li><span className="text-sky-400 font-semibold">Zona 1 (Inicial):</span> {zoneCounts.ZONA_1} acciones</li>
-            <li><span className="text-amber-400 font-semibold">Zona 2 (Creación):</span> {zoneCounts.ZONA_2} acciones</li>
-            <li><span className="text-emerald-400 font-semibold">Zona 3 (Finalización):</span> {zoneCounts.ZONA_3} acciones</li>
-          </ul>
-        </div>
-      </div>
-
-      {/* Interactive AI Chat */}
-      <div className="bg-slate-950/80 rounded-2xl border border-slate-800 flex flex-col h-[520px] overflow-hidden">
+  const chatPanel = (
+    <div
+      className={`bg-[#111622] rounded-xl border border-white/10 flex flex-col overflow-hidden shadow-lg ${
+        compact ? 'h-[560px]' : 'h-[540px]'
+      }`}
+    >
         <div className="p-3 bg-slate-900/60 border-b border-slate-800 flex items-center justify-between text-sm font-bold text-slate-300">
           <span className="flex items-center gap-1.5 text-emerald-400">
             <Sparkles className="w-4 h-4" />
@@ -326,13 +331,13 @@ MOMENTO DEL VÍDEO: ${Math.round(frameTime ?? currentTime)}s${frameTime === unde
               className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
             >
               <div
-                className={`max-w-[90%] p-3 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
+                className={`max-w-[92%] p-3.5 rounded-2xl leading-relaxed ${
                   m.role === 'user'
-                    ? 'bg-emerald-500 text-slate-950 font-medium rounded-tr-none'
-                    : 'bg-slate-900 border border-slate-800 text-slate-100 rounded-tl-none'
+                    ? 'bg-emerald-500 text-slate-950 text-xs sm:text-sm font-semibold rounded-tr-none'
+                    : 'bg-[#0B0F17] border border-white/10 text-zinc-100 rounded-tl-none'
                 }`}
               >
-                {m.text}
+                {m.role === 'ai' ? <FormattedMessage text={m.text} /> : m.text}
               </div>
               <span className="text-[10px] text-slate-500 font-mono mt-1 px-1">
                 {m.time}
@@ -388,6 +393,72 @@ MOMENTO DEL VÍDEO: ${Math.round(frameTime ?? currentTime)}s${frameTime === unde
           </button>
         </div>
       </div>
+  );
+
+  if (compact) return chatPanel;
+
+  return (
+    <div className="bg-[#111622] border border-white/10 rounded-2xl p-5 shadow-2xl flex flex-col gap-5">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-white/10 pb-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center text-slate-950 font-black shadow-lg shadow-emerald-500/20">
+            <Bot className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+              Asistente Táctico IA & Informes por Zonas
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                IA REAL ACTIVA
+              </span>
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Análisis basado en las acciones técnicas detectadas y distribución en Zona 1 (Inicial), Zona 2 (Creación) y Zona 3 (Finalización).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Dynamic Insights Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-[#0B0F17] p-4 rounded-xl border border-white/10 flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Acciones Positivas ({positivesCount})</span>
+          </div>
+          <ul className="text-xs text-zinc-300 space-y-1.5 list-disc list-inside">
+            <li>Buenas Habilitaciones: <strong>{actionCounts['Buena Habilitación'] || 0}</strong></li>
+            <li>Buenos Centros: <strong>{actionCounts['Buen Centro'] || 0}</strong></li>
+            <li>Pases Largos / Cambios de orientación: <strong>{actionCounts['Pase Largo'] || 0}</strong></li>
+          </ul>
+        </div>
+
+        <div className="bg-[#0B0F17] p-4 rounded-xl border border-white/10 flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-rose-400 text-xs font-bold uppercase tracking-wider">
+            <AlertCircle className="w-4 h-4" />
+            <span>Errores Técnicos ({errorsCount})</span>
+          </div>
+          <ul className="text-xs text-zinc-300 space-y-1.5 list-disc list-inside">
+            <li>Malos Pases: <strong>{actionCounts['Mal Pase'] || 0}</strong> · Pérdidas: <strong>{actionCounts['Pérdida de Balón'] || 0}</strong></li>
+            <li>Malos Centros: <strong>{actionCounts['Mal Centro'] || 0}</strong></li>
+            <li>Malos Cabeceos: <strong>{actionCounts['Mal Cabeceo'] || 0}</strong></li>
+          </ul>
+        </div>
+
+        <div className="bg-[#0B0F17] p-4 rounded-xl border border-white/10 flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider">
+            <Lightbulb className="w-4 h-4" />
+            <span>Actividad por Zonas del Campo</span>
+          </div>
+          <ul className="text-xs text-zinc-300 space-y-1.5 list-disc list-inside">
+            <li><span className="text-sky-400 font-semibold">Zona 1 (Inicial):</span> {zoneCounts.ZONA_1} acciones</li>
+            <li><span className="text-amber-400 font-semibold">Zona 2 (Creación):</span> {zoneCounts.ZONA_2} acciones</li>
+            <li><span className="text-emerald-400 font-semibold">Zona 3 (Finalización):</span> {zoneCounts.ZONA_3} acciones</li>
+          </ul>
+        </div>
+      </div>
+
+      {chatPanel}
     </div>
   );
 };

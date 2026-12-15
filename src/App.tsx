@@ -91,7 +91,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyzer');
   const [showTelestratorPanel, setShowTelestratorPanel] = useState<boolean>(false);
   const [showAiVisionPanel, setShowAiVisionPanel] = useState<boolean>(false);
-  const [rightSidebarTab, setRightSidebarTab] = useState<'clips' | 'radar'>('clips');
+  const [rightSidebarTab, setRightSidebarTab] = useState<'clips' | 'ai' | 'radar'>('clips');
   const [viewMode, setViewMode] = useState<ViewMode>(
     () => (localStorage.getItem('camilytics_view_mode') === 'player' ? 'player' : 'coach')
   );
@@ -1822,20 +1822,20 @@ export const App: React.FC = () => {
                 )}
               </div>
 
-              {/* Right Column: Clean 2-Tab Switcher (Clips | Radar 2D) (4 Cols) */}
+              {/* Right Column: Clean 3-Tab Switcher (Clips | Coach IA | Radar 2D) (4 Cols) */}
               <div className="xl:col-span-4 flex flex-col gap-3">
                 <div
                   role="tablist"
                   aria-label="Panel lateral del partido"
-                  className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#14171C] border border-[#232830]"
+                  className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#111622] border border-white/10"
                 >
                   <button
                     role="tab"
                     aria-selected={rightSidebarTab === 'clips'}
                     onClick={() => setRightSidebarTab('clips')}
-                    className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    className={`py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                       rightSidebarTab === 'clips'
-                        ? 'bg-[#232830] text-white'
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                         : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
@@ -1843,11 +1843,23 @@ export const App: React.FC = () => {
                   </button>
                   <button
                     role="tab"
+                    aria-selected={rightSidebarTab === 'ai'}
+                    onClick={() => setRightSidebarTab('ai')}
+                    className={`py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      rightSidebarTab === 'ai'
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Coach IA
+                  </button>
+                  <button
+                    role="tab"
                     aria-selected={rightSidebarTab === 'radar'}
                     onClick={() => setRightSidebarTab('radar')}
-                    className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    className={`py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                       rightSidebarTab === 'radar'
-                        ? 'bg-[#232830] text-white'
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                         : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
@@ -1873,6 +1885,21 @@ export const App: React.FC = () => {
                       onAddClipToPlaylist={handleAddClipToPlaylist}
                     />
                   </div>
+                ) : rightSidebarTab === 'ai' ? (
+                  <TacticalAiAssistant
+                    match={match}
+                    trainingProfile={trainingProfile}
+                    currentTime={currentTime}
+                    compact
+                    getFrameSnapshot={() => {
+                      const vid = videoElementRef.current;
+                      if (vid && vid.videoWidth > 0) {
+                        const cap = captureFrameFromSource(vid, vid.currentTime, 960, 0.8);
+                        if (cap) return { imageBase64: cap.imageBase64, timestamp: vid.currentTime };
+                      }
+                      return lastSnapshotRef.current;
+                    }}
+                  />
                 ) : (
                   <PitchRadar
                     currentFrame={currentFrame}
