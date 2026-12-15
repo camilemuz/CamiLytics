@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Navbar, ActiveTab } from './components/Navbar/Navbar';
+import { Navbar, ActiveTab, ViewMode } from './components/Navbar/Navbar';
 import { VideoPlayer, MediaSourceMode, LiveDetectionBanner } from './components/VideoPlayer/VideoPlayer';
 import { TelestratorToolbar } from './components/Telestrator/TelestratorToolbar';
 import { AiVisionControlBar } from './components/AiVisionBar/AiVisionControlBar';
@@ -89,6 +89,16 @@ export const App: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyzer');
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    () => (localStorage.getItem('camilytics_view_mode') === 'player' ? 'player' : 'coach')
+  );
+  const handleChangeViewMode = useCallback((mode: ViewMode) => {
+    setViewMode(mode);
+    localStorage.setItem('camilytics_view_mode', mode);
+    if (mode === 'player') {
+      setActiveTab((tab) => (tab === 'ai-trainer' || tab === 'audit' ? 'analyzer' : tab));
+    }
+  }, []);
 
   // Fuente multimedia real (Demo vs Vídeo Subido vs Cámara/Stream En Vivo)
   const [mediaMode, setMediaMode] = useState<MediaSourceMode>('demo');
@@ -1467,6 +1477,8 @@ export const App: React.FC = () => {
         cloudTeamName={activeCloudTeam?.name || null}
         matchTitle={match.title}
         trainingCount={trainingProfile.examples.length}
+        viewMode={viewMode}
+        onChangeViewMode={handleChangeViewMode}
       />
 
       {/* Toast flotante para atajos de teclado 1-7 / Q-W-E */}

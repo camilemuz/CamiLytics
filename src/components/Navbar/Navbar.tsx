@@ -38,7 +38,11 @@ interface NavbarProps {
   cloudTeamName?: string | null;
   matchTitle: string;
   trainingCount?: number;
+  viewMode?: ViewMode;
+  onChangeViewMode?: (mode: ViewMode) => void;
 }
+
+export type ViewMode = 'coach' | 'player';
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
@@ -56,7 +60,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   cloudTeamName = null,
   matchTitle,
   trainingCount = 0,
+  viewMode = 'coach',
+  onChangeViewMode,
 }) => {
+  const isPlayer = viewMode === 'player';
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus>('online');
   const [pendingCount, setPendingCount] = useState<number>(0);
 
@@ -72,9 +79,38 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navBtnClass = (tab: ActiveTab) =>
     `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs xl:text-sm font-semibold transition-all whitespace-nowrap ${
       activeTab === tab
-        ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
+        ? isPlayer
+          ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-400/25'
+          : 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
         : 'text-slate-300 hover:text-white hover:bg-slate-800/50'
     }`;
+
+  const roleSwitcher = onChangeViewMode && (
+    <div
+      role="group"
+      aria-label="Cambiar vista entre Entrenador y Jugador"
+      className="flex items-center rounded-xl border border-slate-700 bg-slate-950/70 p-0.5 shrink-0"
+    >
+      <button
+        onClick={() => onChangeViewMode('coach')}
+        aria-pressed={!isPlayer}
+        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+          !isPlayer ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+        }`}
+      >
+        🧑‍🏫 Entrenador
+      </button>
+      <button
+        onClick={() => onChangeViewMode('player')}
+        aria-pressed={isPlayer}
+        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+          isPlayer ? 'bg-cyan-400 text-slate-950' : 'text-slate-400 hover:text-white'
+        }`}
+      >
+        ⚽ Jugador
+      </button>
+    </div>
+  );
 
   return (
     <header className="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-2.5 sm:px-4 md:px-6 z-30 sticky top-0">
@@ -110,6 +146,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>Video & En Vivo</span>
           </button>
 
+          {!isPlayer && (
           <button
             onClick={() => setActiveTab('ai-trainer')}
             aria-current={activeTab === 'ai-trainer' ? 'page' : undefined}
@@ -129,6 +166,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             )}
           </button>
+          )}
 
           <button
             onClick={() => setActiveTab('clips')}
@@ -136,7 +174,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className={navBtnClass('clips')}
           >
             <Film className="w-4 h-4" />
-            <span>Clips</span>
+            <span>{isPlayer ? 'Mis Jugadas' : 'Clips'}</span>
           </button>
 
           <button
@@ -145,7 +183,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className={navBtnClass('tactics')}
           >
             <Activity className="w-4 h-4" />
-            <span>Radar & Zonas</span>
+            <span>{isPlayer ? 'Mi Posición' : 'Radar & Zonas'}</span>
           </button>
 
           <button
@@ -154,9 +192,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             className={navBtnClass('ai-coach')}
           >
             <Bot className="w-4 h-4" />
-            <span>Coach IA</span>
+            <span>{isPlayer ? 'Pregunta a la IA' : 'Coach IA'}</span>
           </button>
 
+          {!isPlayer && (
           <button
             onClick={() => setActiveTab('audit')}
             aria-current={activeTab === 'audit' ? 'page' : undefined}
@@ -165,10 +204,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             <ShieldCheck className="w-4 h-4" />
             <span>Auditoría</span>
           </button>
+          )}
         </nav>
 
         {/* Action Buttons & Hybrid Sync Status */}
         <div className="flex items-center gap-2 shrink-0">
+          {roleSwitcher}
           <button
             onClick={() => SyncManager.triggerSync()}
             className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
@@ -299,27 +340,48 @@ export const Navbar: React.FC<NavbarProps> = ({
           <PlaySquare className="w-3.5 h-3.5" />
           <span>Video & En Vivo</span>
         </button>
+        {!isPlayer && (
         <button onClick={() => setActiveTab('ai-trainer')} className={navBtnClass('ai-trainer')}>
           <Brain className="w-3.5 h-3.5" />
           <span>Entrenar IA ({trainingCount})</span>
         </button>
+        )}
         <button onClick={() => setActiveTab('clips')} className={navBtnClass('clips')}>
           <Film className="w-3.5 h-3.5" />
-          <span>Clips & Charlas</span>
+          <span>{isPlayer ? 'Mis Jugadas' : 'Clips & Charlas'}</span>
         </button>
         <button onClick={() => setActiveTab('tactics')} className={navBtnClass('tactics')}>
           <Activity className="w-3.5 h-3.5" />
-          <span>Radar</span>
+          <span>{isPlayer ? 'Mi Posición' : 'Radar'}</span>
         </button>
         <button onClick={() => setActiveTab('ai-coach')} className={navBtnClass('ai-coach')}>
           <Bot className="w-3.5 h-3.5" />
-          <span>Coach IA</span>
+          <span>{isPlayer ? 'Pregunta a la IA' : 'Coach IA'}</span>
         </button>
+        {!isPlayer && (
         <button onClick={() => setActiveTab('audit')} className={navBtnClass('audit')}>
           <ShieldCheck className="w-3.5 h-3.5" />
           <span>Auditoría</span>
         </button>
+        )}
       </nav>
+
+      {/* Franja de rol: deja clarísimo en qué vista estás */}
+      <div
+        className={`flex items-center gap-2 px-3 py-1.5 mb-1 rounded-lg text-xs sm:text-sm font-semibold border ${
+          isPlayer
+            ? 'bg-cyan-400/10 border-cyan-400/40 text-cyan-200'
+            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+        }`}
+        role="status"
+      >
+        <span className="text-base">{isPlayer ? '⚽' : '🧑‍🏫'}</span>
+        <span>
+          {isPlayer
+            ? 'Vista Jugador: revisa tus jugadas, tu posición y pregunta a la IA. (Solo lectura)'
+            : 'Vista Entrenador: analiza, etiqueta eventos, entrena la IA y audita el partido.'}
+        </span>
+      </div>
     </header>
   );
 };
