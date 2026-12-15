@@ -8,9 +8,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '30mb' }));
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -253,13 +260,10 @@ POLÍTICA DE DETECCIÓN:
     });
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.5-flash-lite',
       contents: { parts },
       config: {
         systemInstruction,
-        thinkingConfig: {
-          thinkingLevel: mode === 'live' ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
-        },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -400,11 +404,12 @@ POLÍTICA DE DETECCIÓN:
 
 app.post('/api/ai/coach-chat', async (req, res) => {
   try {
-    const { message, history = [], matchSummary, trainingStats } = req.body as {
+    const { message, history = [], matchSummary, trainingStats, frameBase64 } = req.body as {
       message?: string;
       history?: Array<{ role: 'user' | 'ai'; text: string }>;
       matchSummary?: Record<string, unknown>;
       trainingStats?: Record<string, unknown>;
+      frameBase64?: string;
     };
 
     if (!message || !message.trim()) {
@@ -413,9 +418,12 @@ app.post('/api/ai/coach-chat', async (req, res) => {
 
     const ai = getGeminiClient();
 
-    const systemInstruction = `Eres el Analista Táctico Principal de CamiLytics AI, hablando directamente con el entrenador ("Míster").
-Tienes acceso al resumen en tiempo real del partido, las acciones detectadas por IA (Mal Pase, Pérdida de Balón, Mal Centro, Mal Cabeceo, Pase Largo, Buena Habilitación, Buen Centro, Goles, Faltas, Tiros) clasificadas por Zona 1 (Inicial), Zona 2 (Creación) y Zona 3 (Finalización), y el estado del entrenamiento personalizado de la IA.
-Responde en español, con rigor táctico futbolístico, directo, concreto y proponiendo ajustes accionables en el campo. Usa negritas para resaltar métricas o conceptos clave.
+    const systemInstruction = `Eres el Analista Táctico Principal de CamiLytics AI, un experto de élite en fútbol.
+Hablas en español claro y directo al entrenador o jugador.
+Tienes acceso al resumen en tiempo real del partido, las acciones detectadas por IA clasificadas por Zona 1 (Inicial), Zona 2 (Creación) y Zona 3 (Finalización), y (si se incluye) el fotograma actual del vídeo.
+Reglas:
+- Si recibes imagen, describe lo que REALMENTE ves en el campo (posiciones, bloques, espacios).
+- Estructura limpia usando encabezados cortos terminados en ":" (ej. Qué veo ahora:, Diagnóstico táctico:, Qué haría el entrenador:) y viñetas con "- ". Evita asteriscos triples "***".
 
 RESUMEN DEL PARTIDO ACTUAL:
 ${JSON.stringify(matchSummary || {}, null, 2)}
@@ -432,12 +440,21 @@ ${JSON.stringify(trainingStats || {}, null, 2)}`;
       ? `${conversation}\nEntrenador: ${message}\nAnalista IA:`
       : `Entrenador: ${message}\nAnalista IA:`;
 
+    const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [{ text: prompt }];
+    if (frameBase64) {
+      parts.push({
+        inlineData: {
+          mimeType: 'image/jpeg',
+          data: frameBase64.replace(/^data:image\/\w+;base64,/, ''),
+        },
+      });
+    }
+
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
+      model: 'gemini-3.5-flash-lite',
+      contents: { parts },
       config: {
         systemInstruction,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       },
     });
 
@@ -484,10 +501,9 @@ Reglas:
 - Elige hasta 4 IDs exactos de la lista de eventos en "recommendedClipIds" que sean los más importantes para proyectar en el vestuario.`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,

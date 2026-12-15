@@ -153,7 +153,8 @@ export const HalftimeExpressModal: React.FC<HalftimeExpressModalProps> = ({
   const generateReport = async () => {
     setIsLoading(true);
     try {
-      const response = await fetch('/api/ai/halftime-report', {
+      const backendUrl = import.meta.env.VITE_BACKEND_URL || 'https://camilytics.onrender.com';
+      const response = await fetch(`${backendUrl}/api/ai/halftime-report`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

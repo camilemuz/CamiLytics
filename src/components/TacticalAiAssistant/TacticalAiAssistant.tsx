@@ -80,63 +80,8 @@ const FormattedMessage: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-const GEMINI_KEY_STORAGE = 'camilytics_gemini_api_key';
-const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-
-const COACH_SYSTEM_PROMPT = `Eres el Analista Táctico Principal de CamiLytics AI, un experto de élite en fútbol (nivel staff técnico de Champions League).
-Hablas en español, claro y directo, como un asistente de vídeo-análisis profesional.
-Recibes: (1) un FOTOGRAMA del vídeo en el momento actual, (2) los datos objetivos del partido (eventos detectados por IA, zonas, posesión, xG).
-Reglas:
-- Si hay imagen, describe lo que REALMENTE ves: posiciones, bloques, líneas, espacios, presión, quién tiene el balón. No inventes lo que no se ve; si algo no es visible, dilo.
-- Cruza lo que ves con los datos del partido (recuperaciones/pérdidas por zona, eventos recientes).
-- Estructura: **Qué veo ahora** → **Diagnóstico táctico** → **Qué haría el entrenador** (2-3 acciones concretas).
-- Usa viñetas cortas y negritas. Máximo 220 palabras salvo que pidan más detalle.`;
-
-async function askGemini(
-  apiKey: string,
-  question: string,
-  history: { role: 'ai' | 'user'; text: string }[],
-  context: string,
-  frame?: { imageBase64: string; timestamp: number }
-): Promise<string> {
-  const parts: Record<string, unknown>[] = [{ text: `${context}\n\nPREGUNTA DEL USUARIO: ${question}` }];
-  if (frame) {
-    parts.push({
-      inline_data: { mime_type: 'image/jpeg', data: frame.imageBase64.replace(/^data:image\/jpeg;base64,/, '') },
-    });
-  }
-  const contents = [
-    ...history.slice(-6).map((m) => ({
-      role: m.role === 'ai' ? 'model' : 'user',
-      parts: [{ text: m.text }],
-    })),
-    { role: 'user', parts },
-  ];
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: COACH_SYSTEM_PROMPT }] },
-        contents,
-        generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
-      }),
-    }
-  );
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg: string = data?.error?.message || `HTTP ${res.status}`;
-    if (res.status === 400 && /API key/i.test(msg)) throw new Error('La clave de Gemini no es válida. Revisa que la copiaste completa.');
-    if (res.status === 403) throw new Error('La clave de Gemini no tiene permiso. Genera una nueva en Google AI Studio.');
-    if (res.status === 429) throw new Error('Se alcanzó el límite gratuito de Gemini. Espera 1 minuto e inténtalo de nuevo.');
-    throw new Error(msg);
-  }
-  const text = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('');
-  if (!text) throw new Error('Gemini no devolvió respuesta. Intenta reformular la pregunta.');
-  return text;
-}
+const BACKEND_API_URL =
+  import.meta.env.VITE_BACKEND_URL || 'https://camilytics.onrender.com';
 
 export const TacticalAiAssistant: React.FC<TacticalAiAssistantProps> = ({
   match,
@@ -167,42 +112,8 @@ export const TacticalAiAssistant: React.FC<TacticalAiAssistantProps> = ({
   ]);
   const [inputQuery, setInputQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(GEMINI_KEY_STORAGE) || '');
-  const [keyDraft, setKeyDraft] = useState('');
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [includeFrame, setIncludeFrame] = useState(true);
-
-  const saveKey = () => {
-    const k = keyDraft.trim();
-    if (k.length < 20) {
-      setErrorBanner('La clave parece incompleta. Debe empezar con "AIza..." y tener unos 39 caracteres.');
-      return;
-    }
-    localStorage.setItem(GEMINI_KEY_STORAGE, k);
-    setApiKey(k);
-    setKeyDraft('');
-    setErrorBanner(null);
-  };
-
-  const removeKey = () => {
-    localStorage.removeItem(GEMINI_KEY_STORAGE);
-    setApiKey('');
-  };
-
-  const buildContext = (frameTime?: number) => {
-    const recent = validEvents
-      .slice(-20)
-      .map((e) => `- ${Math.round(e.timestamp)}s | ${getActionLabel(e.type)} | ${e.zone ? PITCH_ZONES_CATALOG[e.zone].label : 'Sin zona'} | ${e.title}`)
-      .join('\n');
-    return `PARTIDO: ${match.title}
-MARCADOR: ${match.homeTeam.name} ${match.homeTeam.score} - ${match.awayTeam.score} ${match.awayTeam.name}
-POSESIÓN: ${match.homeTeam.possessionPercent}% vs ${match.awayTeam.possessionPercent}% | xG: ${match.homeTeam.expectedGoalsXG} vs ${match.awayTeam.expectedGoalsXG} | Tiros: ${match.homeTeam.totalShots} vs ${match.awayTeam.totalShots}
-EVENTOS POR ZONA: Zona 1 inicial=${zoneCounts.ZONA_1}, Zona 2 creación=${zoneCounts.ZONA_2}, Zona 3 finalización=${zoneCounts.ZONA_3}
-ACCIONES: ${Object.entries(actionCounts).filter(([, n]) => n > 0).map(([k, n]) => `${k}=${n}`).join(', ') || 'ninguna'}
-EVENTOS RECIENTES:
-${recent || '(sin eventos)'}
-MOMENTO DEL VÍDEO: ${Math.round(frameTime ?? currentTime)}s${frameTime === undefined ? '' : ' (fotograma adjunto)'}`;
-  };
 
   const handleSendMessage = async () => {
     const trimmed = inputQuery.trim();
@@ -216,19 +127,58 @@ MOMENTO DEL VÍDEO: ${Math.round(frameTime ?? currentTime)}s${frameTime === unde
     setIsLoading(true);
 
     try {
-      if (apiKey) {
-        const frame = includeFrame ? getFrameSnapshot?.() : undefined;
-        const reply = await askGemini(apiKey, trimmed, messages, buildContext(frame?.timestamp), frame);
-        setErrorBanner(null);
-        setMessages((prev) => [...prev, { role: 'ai', text: reply, time: nowTime }]);
-        setIsLoading(false);
-        return;
+      const trainingStats = trainingProfile ? computeTrainingMetrics(trainingProfile) : undefined;
+      const frame = includeFrame ? getFrameSnapshot?.() : undefined;
+      const response = await fetch(`${BACKEND_API_URL}/api/ai/coach-chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: trimmed,
+          history: messages.slice(-6),
+          frameBase64: frame?.imageBase64,
+          matchSummary: {
+            title: match.title,
+            homeTeam: {
+              name: match.homeTeam.name,
+              score: match.homeTeam.score,
+              possessionPercent: match.homeTeam.possessionPercent,
+              xG: match.homeTeam.expectedGoalsXG,
+            },
+            awayTeam: {
+              name: match.awayTeam.name,
+              score: match.awayTeam.score,
+              possessionPercent: match.awayTeam.possessionPercent,
+              xG: match.awayTeam.expectedGoalsXG,
+            },
+            eventsByZone: zoneCounts,
+            tacticalActionsCount: actionCounts,
+            recentEvents: validEvents.slice(-15).map((e) => ({
+              timeSec: Math.round(e.timestamp),
+              action: getActionLabel(e.type),
+              zone: e.zone ? PITCH_ZONES_CATALOG[e.zone].label : 'Sin zona',
+              title: e.title,
+              description: e.description,
+            })),
+          },
+          trainingStats,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.error || `El servidor respondió ${response.status}`);
       }
-      throw new Error('NO_KEY');
-    } catch (geminiErr) {
-      const msg = geminiErr instanceof Error ? geminiErr.message : 'Error desconocido';
-      if (msg !== 'NO_KEY') setErrorBanner(msg);
-      else setErrorBanner('Estás usando el modo básico. Conecta tu clave de Gemini (gratis) para que la IA vea el vídeo y responda cualquier pregunta.');
+      setErrorBanner(null);
+      setMessages((prev) => [...prev, { role: 'ai', text: data.reply, time: nowTime }]);
+      setIsLoading(false);
+      return;
+    } catch (backendErr) {
+      const msg =
+        backendErr instanceof Error
+          ? backendErr.message
+          : 'No se pudo conectar con el servidor de IA.';
+      setErrorBanner(
+        `${msg} (Si el servidor gratuito en Render estaba en reposo, espera ~20s y vuelve a intentar).`
+      );
     }
 
     try {
@@ -269,50 +219,15 @@ MOMENTO DEL VÍDEO: ${Math.round(frameTime ?? currentTime)}s${frameTime === unde
         compact ? 'h-[560px]' : 'h-[540px]'
       }`}
     >
-        <div className="p-3 bg-slate-900/60 border-b border-slate-800 flex items-center justify-between text-sm font-bold text-slate-300">
+        <div className="p-3 bg-[#0D111A] border-b border-white/10 flex items-center justify-between text-xs font-bold text-zinc-300">
           <span className="flex items-center gap-1.5 text-emerald-400">
             <Sparkles className="w-4 h-4" />
-            Coach IA — {apiKey ? 'Gemini conectado (ve el vídeo)' : 'Modo básico'}
+            Coach IA — Servidor activo (ve el vídeo)
           </span>
-          {apiKey ? (
-            <button onClick={removeKey} className="text-[11px] text-slate-400 hover:text-rose-400 underline">
-              Desconectar
-            </button>
-          ) : (
-            <span className="text-[11px] text-amber-400 font-semibold">Sin conectar</span>
-          )}
+          <span className="text-[11px] font-mono text-zinc-400">
+            {trainingProfile?.examples.length ?? 0} ejemplos
+          </span>
         </div>
-
-        {!apiKey && (
-          <div className="p-3 bg-amber-500/10 border-b border-amber-500/30 text-xs text-amber-100 space-y-2">
-            <p className="font-semibold">
-              🔑 Para que la IA vea el vídeo y responda cualquier pregunta, pega tu clave gratuita de Gemini:
-            </p>
-            <ol className="list-decimal ml-4 text-[11px] text-amber-200/90 space-y-0.5">
-              <li>
-                Entra a{' '}
-                <a className="underline text-cyan-300" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
-                  aistudio.google.com/apikey
-                </a>
-              </li>
-              <li>Pulsa “Create API key” y cópiala.</li>
-              <li>Pégala aquí abajo. Se guarda solo en tu navegador.</li>
-            </ol>
-            <div className="flex gap-2">
-              <input
-                type="password"
-                value={keyDraft}
-                onChange={(e) => setKeyDraft(e.target.value)}
-                placeholder="AIza..."
-                aria-label="Clave de API de Gemini"
-                className="flex-1 bg-slate-950 border border-amber-500/40 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
-              />
-              <button onClick={saveKey} className="px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-bold">
-                Conectar
-              </button>
-            </div>
-          </div>
-        )}
 
         {errorBanner && (
           <div role="alert" className="px-3 py-2 bg-rose-500/15 border-b border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
