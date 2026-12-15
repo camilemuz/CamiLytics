@@ -1,33 +1,70 @@
 import React, { useState } from 'react';
-import { MatchEvent, MatchEventType } from '../../types/events';
-import { 
-  Play, 
-  Sparkles, 
-  Search, 
-  Download, 
-  Flame, 
-  AlertTriangle, 
-  Target, 
+import {
+  MatchEvent,
+  MatchEventType,
+  PitchZone,
+  PITCH_ZONES_CATALOG,
+  TACTICAL_ACTIONS_CATALOG,
+} from '../../types/events';
+import { PlayerStats } from '../../types/match';
+import {
+  Play,
+  Sparkles,
+  Search,
+  Download,
+  Flame,
+  AlertTriangle,
+  Target,
   ShieldAlert,
-  Flag
+  Flag,
+  CheckCircle2,
+  XCircle,
+  Edit3,
+  Send,
+  Crosshair,
+  PenTool,
+  UserCheck,
+  ListPlus,
 } from 'lucide-react';
 
 interface EventClipsProps {
   events: MatchEvent[];
+  players?: PlayerStats[];
   onPlayClip: (event: MatchEvent) => void;
   onExportClip?: (event: MatchEvent) => void;
   activeEventId: string | null;
+  onConfirmEvent?: (event: MatchEvent) => void;
+  onCorrectEvent?: (
+    event: MatchEvent,
+    correctType: MatchEventType,
+    correctZone: PitchZone,
+    note?: string
+  ) => void;
+  onRejectEvent?: (event: MatchEvent) => void;
+  onAssignPlayer?: (eventId: string, player: PlayerStats | null) => void;
+  onAddClipToPlaylist?: (event: MatchEvent) => void;
 }
 
 export const EventClips: React.FC<EventClipsProps> = ({
   events,
+  players = [],
   onPlayClip,
   onExportClip,
-  activeEventId
+  activeEventId,
+  onConfirmEvent,
+  onCorrectEvent,
+  onRejectEvent,
+  onAssignPlayer,
+  onAddClipToPlaylist,
 }) => {
-
   const [filterType, setFilterType] = useState<string>('ALL');
+  const [filterZone, setFilterZone] = useState<'ALL' | PitchZone>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editType, setEditType] = useState<MatchEventType>('BAD_PASS');
+  const [editZone, setEditZone] = useState<PitchZone>('ZONA_2');
+  const [editNote, setEditNote] = useState<string>('');
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -39,6 +76,17 @@ export const EventClips: React.FC<EventClipsProps> = ({
     switch (type) {
       case 'GOAL':
         return <Flame className="w-4 h-4 text-emerald-400" />;
+      case 'BAD_PASS':
+      case 'BAD_CROSS':
+      case 'BAD_HEADER':
+        return <AlertTriangle className="w-4 h-4 text-orange-400" />;
+      case 'TURNOVER_LOST':
+        return <ShieldAlert className="w-4 h-4 text-rose-400" />;
+      case 'LONG_PASS':
+        return <Send className="w-4 h-4 text-sky-400" />;
+      case 'GOOD_THROUGH_BALL':
+      case 'GOOD_CROSS':
+        return <Crosshair className="w-4 h-4 text-emerald-400" />;
       case 'FOUL':
       case 'YELLOW_CARD':
       case 'RED_CARD':
@@ -46,7 +94,6 @@ export const EventClips: React.FC<EventClipsProps> = ({
       case 'SHOT_ON_TARGET':
       case 'SHOT_OFF_TARGET':
         return <Target className="w-4 h-4 text-cyan-400" />;
-      case 'TURNOVER_LOST':
       case 'INTERCEPTION':
         return <ShieldAlert className="w-4 h-4 text-purple-400" />;
       case 'OFFSIDE':
@@ -56,45 +103,87 @@ export const EventClips: React.FC<EventClipsProps> = ({
     }
   };
 
-  const filteredEvents = events.filter(evt => {
-    // Filtro por categoría
-    if (filterType === 'FOULS' && !['FOUL', 'YELLOW_CARD', 'RED_CARD'].includes(evt.type)) return false;
-    if (filterType === 'GOALS' && !['GOAL', 'SHOT_ON_TARGET', 'SHOT_OFF_TARGET'].includes(evt.type)) return false;
-    if (filterType === 'TURNOVERS' && !['TURNOVER_LOST', 'INTERCEPTION'].includes(evt.type)) return false;
+  const visibleEvents = events.filter((e) => e.feedbackStatus !== 'rejected');
+  const doubtfulCount = visibleEvents.filter(
+    (e) => e.aiConfidence < 0.78 && e.feedbackStatus !== 'confirmed' && e.feedbackStatus !== 'corrected'
+  ).length;
+  const annotatedCount = visibleEvents.filter(
+    (e) => e.telestratorDrawings && e.telestratorDrawings.length > 0
+  ).length;
 
-    // Filtro por búsqueda
+  const filteredEvents = visibleEvents.filter((evt) => {
+    if (filterType === 'ERRORS' && !['BAD_PASS', 'TURNOVER_LOST', 'BAD_CROSS', 'BAD_HEADER'].includes(evt.type)) {
+      return false;
+    }
+    if (filterType === 'POSITIVE' && !['LONG_PASS', 'GOOD_THROUGH_BALL', 'GOOD_CROSS'].includes(evt.type)) {
+      return false;
+    }
+    if (filterType === 'DOUBTFUL') {
+      if (evt.aiConfidence >= 0.78 || evt.feedbackStatus === 'confirmed' || evt.feedbackStatus === 'corrected') {
+        return false;
+      }
+    }
+    if (filterType === 'ANNOTATED') {
+      if (!evt.telestratorDrawings || evt.telestratorDrawings.length === 0) {
+        return false;
+      }
+    }
+    if (filterType === 'GOALS' && !['GOAL', 'SHOT_ON_TARGET', 'SHOT_OFF_TARGET'].includes(evt.type)) {
+      return false;
+    }
+
+    if (filterZone !== 'ALL' && evt.zone !== filterZone) {
+      return false;
+    }
+
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       return (
         evt.title.toLowerCase().includes(q) ||
         evt.description.toLowerCase().includes(q) ||
-        evt.tags.some(t => t.toLowerCase().includes(q))
+        (evt.primaryPlayerName || '').toLowerCase().includes(q) ||
+        evt.tags.some((t) => t.toLowerCase().includes(q))
       );
     }
     return true;
   });
 
+  const openEditor = (evt: MatchEvent, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingId(evt.id);
+    setEditType(evt.type);
+    setEditZone(evt.zone || 'ZONA_2');
+    setEditNote(evt.coachNote || '');
+  };
+
+  const saveEdit = (evt: MatchEvent, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (onCorrectEvent) {
+      onCorrectEvent(evt, editType, editZone, editNote.trim() || undefined);
+    }
+    setEditingId(null);
+  };
+
   return (
-    <div className="glass-card p-4 flex flex-col h-full gap-3.5">
+    <div className="glass-card p-4 flex flex-col h-full gap-3">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-400" />
-            Clips & Highlights Automáticos (IA)
+            Acciones Detectadas (IA & Zonas)
           </h2>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Detección cinemática automática de acciones clave y jugadas de peligro.
+          <p className="text-xs text-slate-400 mt-0.5">
+            Asigna dorsal, ancla pizarra o valida clips para entrenar la IA.
           </p>
         </div>
-        <span className="text-sm font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+        <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
           {filteredEvents.length} clips
         </span>
       </div>
 
-      {/* Search & Category Filter Tabs */}
+      {/* Search & Filter Controls */}
       <div className="flex flex-col gap-2">
-        {/* Search */}
         <div className="relative">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
@@ -102,63 +191,74 @@ export const EventClips: React.FC<EventClipsProps> = ({
             aria-label="Buscar clips y eventos"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por jugador, gol, falta, tiro..."
-            className="w-full bg-slate-950/80 border border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+            placeholder="Buscar mal pase, centro, jugador, zona..."
+            className="w-full bg-slate-950/80 border border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
           />
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-sm scrollbar-none">
-          <button
-            onClick={() => setFilterType('ALL')}
-            className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
-              filterType === 'ALL'
-                ? 'bg-emerald-500 text-slate-950 shadow-md'
-                : 'bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            Todos ({events.length})
-          </button>
+        {/* Category Filter Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs scrollbar-none">
+          {[
+            { id: 'ALL', label: `Todos (${visibleEvents.length})` },
+            { id: 'ERRORS', label: 'Errores' },
+            { id: 'POSITIVE', label: 'Positivas +' },
+            { id: 'ANNOTATED', label: `Pizarra (${annotatedCount})` },
+            { id: 'DOUBTFUL', label: `Dudosas IA (${doubtfulCount})` },
+            { id: 'GOALS', label: 'Goles/Tiros' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setFilterType(tab.id)}
+              className={`px-2.5 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
+                filterType === tab.id
+                  ? 'bg-emerald-500 text-slate-950 shadow-md'
+                  : 'bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
+        {/* Zone Filter Bar */}
+        <div className="grid grid-cols-4 gap-1 text-[11px]">
           <button
-            onClick={() => setFilterType('GOALS')}
-            className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
-              filterType === 'GOALS'
-                ? 'bg-emerald-500 text-slate-950 shadow-md'
-                : 'bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800'
+            onClick={() => setFilterZone('ALL')}
+            className={`py-1 rounded-lg font-bold border transition-all ${
+              filterZone === 'ALL'
+                ? 'bg-slate-700 text-white border-slate-600'
+                : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-white'
             }`}
           >
-            ⚽ Goles & Tiros
+            Todas Zonas
           </button>
-
-          <button
-            onClick={() => setFilterType('FOULS')}
-            className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
-              filterType === 'FOULS'
-                ? 'bg-emerald-500 text-slate-950 shadow-md'
-                : 'bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            ⚠️ Faltas & Tarjetas
-          </button>
-
-          <button
-            onClick={() => setFilterType('TURNOVERS')}
-            className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
-              filterType === 'TURNOVERS'
-                ? 'bg-emerald-500 text-slate-950 shadow-md'
-                : 'bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            🛡️ Pérdidas & Recuperaciones
-          </button>
+          {(['ZONA_1', 'ZONA_2', 'ZONA_3'] as PitchZone[]).map((z) => {
+            const meta = PITCH_ZONES_CATALOG[z];
+            return (
+              <button
+                key={z}
+                onClick={() => setFilterZone(z)}
+                className={`py-1 rounded-lg font-bold border transition-all truncate px-1 ${
+                  filterZone === z
+                    ? meta.bgClass
+                    : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-white'
+                }`}
+              >
+                {meta.shortLabel}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Clip Cards List */}
-      <div className="flex-1 overflow-y-auto space-y-2 pr-1 custom-scrollbar max-h-[550px]">
+      <div className="flex-1 overflow-y-auto space-y-2 pr-1 custom-scrollbar max-h-[540px]">
         {filteredEvents.map((evt) => {
           const isActive = activeEventId === evt.id;
+          const zoneMeta = evt.zone ? PITCH_ZONES_CATALOG[evt.zone] : null;
+          const isEditing = editingId === evt.id;
+          const drawingsCount = evt.telestratorDrawings?.length || 0;
+          const assignedPlayer = players.find((p) => p.id === evt.primaryPlayerId);
 
           return (
             <div
@@ -172,43 +272,214 @@ export const EventClips: React.FC<EventClipsProps> = ({
             >
               {/* Card Header */}
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800">
-                    {getEventIcon(evt.type)}
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-100 group-hover:text-emerald-400 transition-colors">
+                <div className="flex items-start gap-2 min-w-0">
+                  {evt.videoThumbnail ? (
+                    <img
+                      src={evt.videoThumbnail}
+                      alt={evt.title}
+                      className="w-16 h-10 rounded-lg object-cover border border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 shrink-0">
+                      {getEventIcon(evt.type)}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-bold text-slate-100 group-hover:text-emerald-400 transition-colors leading-snug">
                       {evt.title}
                     </h3>
-                    <span className="text-xs font-mono text-slate-400">
-                      Minuto {formatTime(evt.timestamp)} • Duración: {evt.duration}s
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {formatTime(evt.timestamp)}
+                      </span>
+                      {zoneMeta && (
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${zoneMeta.bgClass}`}
+                        >
+                          {zoneMeta.shortLabel}
+                        </span>
+                      )}
+                      {drawingsCount > 0 && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                          title="Este clip tiene dibujos del Telestrator anclados (pausa automática 3s)"
+                        >
+                          <PenTool className="w-2.5 h-2.5" />
+                          {drawingsCount}
+                        </span>
+                      )}
+                      {evt.feedbackStatus === 'confirmed' && (
+                        <span className="text-[10px] font-bold text-emerald-400">✓ Validado</span>
+                      )}
+                      {evt.feedbackStatus === 'corrected' && (
+                        <span className="text-[10px] font-bold text-amber-400">✎ Corregido</span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {/* AI Confidence Badge */}
-                <div className="flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded text-xs font-mono font-bold text-emerald-400">
+                <div
+                  className={`flex items-center gap-1 border px-1.5 py-0.5 rounded text-[11px] font-mono font-bold shrink-0 ${
+                    evt.aiConfidence < 0.78
+                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                      : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+                  }`}
+                  title={
+                    evt.aiConfidence < 0.78
+                      ? 'Confianza media/baja: recomendada revisión del entrenador'
+                      : 'Alta confianza IA'
+                  }
+                >
                   <Sparkles className="w-2.5 h-2.5" />
-                  <span>{(evt.aiConfidence * 100).toFixed(0)}% IA</span>
+                  <span>{(evt.aiConfidence * 100).toFixed(0)}%</span>
                 </div>
               </div>
 
               {/* Description */}
-              <p className="text-sm text-slate-300 line-clamp-2 leading-relaxed">
+              <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
                 {evt.description}
               </p>
 
-              {/* Tags & Action Footer */}
-              <div className="flex items-center justify-between pt-1 border-t border-slate-800/60">
-                <div className="flex items-center gap-1 flex-wrap">
-                  {evt.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="text-xs px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800"
-                    >
-                      #{tag}
+              {/* Quick 1-Click Player Assignment Row */}
+              {onAssignPlayer && players.length > 0 && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center gap-1.5 bg-slate-900/70 px-2 py-1 rounded-lg border border-slate-800/80"
+                >
+                  <UserCheck className="w-3 h-3 text-cyan-400 shrink-0" />
+                  <select
+                    aria-label="Asignar jugador al clip"
+                    value={evt.primaryPlayerId || ''}
+                    onChange={(e) => {
+                      const found = players.find((p) => p.id === e.target.value) || null;
+                      onAssignPlayer(evt.id, found);
+                    }}
+                    className="flex-1 bg-transparent text-[11px] font-semibold text-slate-200 focus:outline-none cursor-pointer"
+                  >
+                    <option value="" className="bg-slate-950 text-slate-400">
+                      + Asignar jugador / dorsal...
+                    </option>
+                    {players.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-slate-950 text-slate-100">
+                        #{p.number} {p.name} ({p.team === 'home' ? 'Local' : 'Rival'})
+                      </option>
+                    ))}
+                  </select>
+                  {assignedPlayer && (
+                    <span className="text-[10px] font-mono font-bold text-cyan-300 shrink-0">
+                      #{assignedPlayer.number}
                     </span>
-                  ))}
+                  )}
+                </div>
+              )}
+
+              {/* Inline Correction Form */}
+              {isEditing && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-slate-900/95 border border-amber-500/30 rounded-lg p-2.5 flex flex-col gap-2"
+                >
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      value={editType}
+                      onChange={(e) => setEditType(e.target.value as MatchEventType)}
+                      className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+                    >
+                      {TACTICAL_ACTIONS_CATALOG.map((a) => (
+                        <option key={a.type} value={a.type}>
+                          {a.label}
+                        </option>
+                      ))}
+                      <option value="GOAL">Gol</option>
+                      <option value="SHOT_ON_TARGET">Tiro a Puerta</option>
+                      <option value="FOUL">Falta</option>
+                    </select>
+                    <select
+                      value={editZone}
+                      onChange={(e) => setEditZone(e.target.value as PitchZone)}
+                      className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+                    >
+                      <option value="ZONA_1">Zona 1 (Inicial)</option>
+                      <option value="ZONA_2">Zona 2 (Creación)</option>
+                      <option value="ZONA_3">Zona 3 (Finalización)</option>
+                    </select>
+                  </div>
+                  <input
+                    type="text"
+                    value={editNote}
+                    onChange={(e) => setEditNote(e.target.value)}
+                    placeholder="Nota para que la IA aprenda..."
+                    className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200"
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingId(null);
+                      }}
+                      className="px-2 py-1 rounded bg-slate-800 text-slate-300 text-[11px] font-semibold"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      onClick={(e) => saveEdit(evt, e)}
+                      className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 text-[11px] font-bold"
+                    >
+                      Enseñar Corrección
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Footer: Coach Training Feedback + Playlist + Play/Export */}
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/60 gap-1">
+                <div className="flex items-center gap-1">
+                  {onConfirmEvent && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onConfirmEvent(evt);
+                      }}
+                      className="p-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/20 transition-all"
+                      title="Confirmar acierto (entrena a la IA)"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {onCorrectEvent && (
+                    <button
+                      onClick={(e) => openEditor(evt, e)}
+                      className="p-1 rounded-md bg-amber-500/10 hover:bg-amber-500/25 text-amber-400 border border-amber-500/20 transition-all"
+                      title="Corregir acción o zona (entrena a la IA)"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {onRejectEvent && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRejectEvent(evt);
+                      }}
+                      className="p-1 rounded-md bg-rose-500/10 hover:bg-rose-500/25 text-rose-400 border border-rose-500/20 transition-all"
+                      title="Marcar como falso positivo"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {onAddClipToPlaylist && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddClipToPlaylist(evt);
+                      }}
+                      className="p-1 rounded-md bg-cyan-500/10 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/20 transition-all"
+                      title="Añadir clip a Playlist de Charla Técnica"
+                    >
+                      <ListPlus className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5">
@@ -219,7 +490,7 @@ export const EventClips: React.FC<EventClipsProps> = ({
                         onExportClip(evt);
                       }}
                       className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition-all"
-                      title="Exportar vídeo MP4 de esta jugada con dibujos para WhatsApp"
+                      title="Exportar clip"
                     >
                       <Download className="w-3 h-3" />
                     </button>
@@ -230,10 +501,10 @@ export const EventClips: React.FC<EventClipsProps> = ({
                       e.stopPropagation();
                       onPlayClip(evt);
                     }}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 text-sm font-bold transition-all"
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 text-xs font-bold transition-all"
                   >
                     <Play className="w-3 h-3 fill-current" />
-                    <span>Ver Clip</span>
+                    <span>Ver</span>
                   </button>
                 </div>
               </div>
@@ -241,9 +512,8 @@ export const EventClips: React.FC<EventClipsProps> = ({
           );
         })}
 
-
         {filteredEvents.length === 0 && (
-          <div className="p-8 text-center text-slate-500 text-sm">
+          <div className="p-8 text-center text-slate-500 text-xs">
             No se encontraron eventos con los filtros seleccionados.
           </div>
         )}

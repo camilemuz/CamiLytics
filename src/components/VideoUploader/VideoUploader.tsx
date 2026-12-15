@@ -1,80 +1,83 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { UploadCloud, Radio, Loader2, X, FileVideo, Video, Play, AlertTriangle, Terminal, Server } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  UploadCloud,
+  Radio,
+  X,
+  FileVideo,
+  Video,
+  Camera,
+  MonitorPlay,
+  AlertTriangle,
+  Sparkles,
+  RotateCcw,
+  RefreshCw,
+  Circle,
+} from 'lucide-react';
 
 interface VideoUploaderProps {
   isOpen: boolean;
   onClose: () => void;
-  onVideoLoaded: (videoName: string) => void;
+  onVideoFileSelected: (file: File, objectUrl: string) => void;
+  onLiveStreamConnected: (
+    stream: MediaStream,
+    label: string,
+    options?: { autoRecord?: boolean }
+  ) => void;
+  onRestoreDemo?: () => void;
 }
+
+type VideoQuality = '720p' | '1080p';
 
 export const VideoUploader: React.FC<VideoUploaderProps> = ({
   isOpen,
   onClose,
-  onVideoLoaded
+  onVideoFileSelected,
+  onLiveStreamConnected,
+  onRestoreDemo,
 }) => {
   const [activeTab, setActiveTab] = useState<'upload' | 'live'>('upload');
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [stage, setStage] = useState('');
-  const [logs, setLogs] = useState<{ time: string; msg: string }[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [rtspUrl, setRtspUrl] = useState('rtsp://192.168.1.100:554/live/ch0');
-  const [isLiveConnected, setIsLiveConnected] = useState(false);
-  const logsEndRef = useRef<HTMLDivElement>(null);
+  const [isConnecting, setIsConnecting] = useState(false);
+
+  // Selector de cámara real (celular trasera/frontal, USB, capturadora HDMI, DroidCam, OBS)
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('auto-rear');
+  const [videoQuality, setVideoQuality] = useState<VideoQuality>('720p');
+  const [autoRecord, setAutoRecord] = useState<boolean>(true);
+  const [isRefreshingDevices, setIsRefreshingDevices] = useState<boolean>(false);
+
+  const loadCameraDevices = useCallback(async (requestPermissionIfNeeded = false) => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    setIsRefreshingDevices(true);
+    try {
+      let devices = await navigator.mediaDevices.enumerateDevices();
+      let videoInputs = devices.filter((d) => d.kind === 'videoinput');
+
+      // Si los navegadores ocultan nombres de cámaras antes de dar permiso, pedimos permiso breve y cerramos
+      const hasHiddenLabels = videoInputs.length > 0 && videoInputs.every((d) => !d.label);
+      if (requestPermissionIfNeeded && hasHiddenLabels) {
+        const tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        tempStream.getTracks().forEach((t) => t.stop());
+        devices = await navigator.mediaDevices.enumerateDevices();
+        videoInputs = devices.filter((d) => d.kind === 'videoinput');
+      }
+
+      setCameras(videoInputs);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudieron listar las cámaras.';
+      setErrorMsg(msg);
+    } finally {
+      setIsRefreshingDevices(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (logsEndRef.current) {
-      logsEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (isOpen && activeTab === 'live') {
+      loadCameraDevices(false);
     }
-  }, [logs]);
+  }, [isOpen, activeTab, loadCameraDevices]);
 
   if (!isOpen) return null;
-
-  const addLog = (msg: string) => {
-    const date = new Date();
-    const ms = date.getMilliseconds().toString().padStart(3, '0');
-    const time = `${date.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}.${ms}`;
-    setLogs(prev => [...prev, { time, msg }]);
-  };
-
-  const simulateCloudPipeline = (fileName: string) => {
-    setIsProcessing(true);
-    setProgress(0);
-    setLogs([]);
-    setErrorMsg(null);
-
-    const pipelineSteps = [
-      { t: 0, p: 2, msg: 'Iniciando conexión segura (TLS 1.3) con CamiLytics Cloud...', stage: 'Conectando...' },
-      { t: 800, p: 5, msg: 'Autenticación completada. Subiendo archivo de vídeo (Chunked Upload)...', stage: 'Subiendo vídeo a la nube...' },
-      { t: 2500, p: 15, msg: 'Subida completada (100%). Validando integridad SHA-256 del archivo...', stage: 'Subiendo vídeo a la nube...' },
-      { t: 3000, p: 18, msg: 'Aprovisionando clúster de procesamiento IA (Instancia GPU NVIDIA A100)...', stage: 'Aprovisionando Servidor GPU...' },
-      { t: 4500, p: 22, msg: 'GPU lista (A100-SXM4-40GB). Iniciando contenedor Docker PyTorch...', stage: 'Aprovisionando Servidor GPU...' },
-      { t: 5500, p: 25, msg: 'Ejecutando FFmpeg: Extrayendo fotogramas a 30 FPS. Formato H.264 detectado.', stage: 'Decodificando vídeo...' },
-      { t: 7000, p: 35, msg: 'Cargando pesos del modelo YOLOv8 (Detector de Jugadores y Balón)...', stage: 'Inferencia IA (YOLOv8)...' },
-      { t: 8000, p: 45, msg: 'Inferencia TensorRT en curso: Analizando bounding boxes por fotograma...', stage: 'Inferencia IA (YOLOv8)...' },
-      { t: 9500, p: 55, msg: 'Iniciando ByteTrack: Asignando IDs únicos y enlazando trayectorias temporales...', stage: 'Tracking de Jugadores...' },
-      { t: 11000, p: 68, msg: 'Cargando motor de homografía: Calibrando coordenadas métricas (Pitch 2D)...', stage: 'Homografía y Tracking Espacial...' },
-      { t: 12500, p: 78, msg: 'Calculando velocidades (km/h), aceleraciones y distancias recorridas...', stage: 'Homografía y Tracking Espacial...' },
-      { t: 13500, p: 85, msg: 'Ejecutando Action Spotting: Buscando goles, tiros, faltas y transiciones...', stage: 'Extracción Táctica de Eventos...' },
-      { t: 14500, p: 92, msg: 'Eventos detectados con confianza > 85%. Compilando JSON de metadatos...', stage: 'Generando Reporte Final...' },
-      { t: 15500, p: 98, msg: 'Descargando metadatos estructurados al cliente web y liberando GPU...', stage: 'Sincronizando...' },
-      { t: 16000, p: 100, msg: '¡Procesamiento finalizado con éxito! Cargando visualizador de partido.', stage: '¡Listo!' },
-    ];
-
-    pipelineSteps.forEach(({ t, p, msg, stage: s }) => {
-      setTimeout(() => {
-        setProgress(p);
-        setStage(s);
-        addLog(msg);
-      }, t);
-    });
-
-    setTimeout(() => {
-      setIsProcessing(false);
-      onVideoLoaded(fileName);
-      onClose();
-    }, 17500);
-  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -82,25 +85,85 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
 
     const isValidExtension = /\.(mp4|mov|webm|mkv|avi)$/i.test(file.name);
     if (!file.type.startsWith('video/') && !isValidExtension) {
-      setErrorMsg('Formato no soportado. Por favor, asegúrate de subir un archivo de vídeo válido (MP4, MOV, WEBM, MKV).');
+      setErrorMsg(
+        'Formato no soportado. Selecciona un archivo de vídeo válido (MP4, MOV, WebM).'
+      );
       return;
     }
 
-    simulateCloudPipeline(file.name);
+    setErrorMsg(null);
+    const objectUrl = URL.createObjectURL(file);
+    onVideoFileSelected(file, objectUrl);
+    onClose();
   };
 
-  const handleConnectLive = () => {
-    setIsLiveConnected(true);
-    setTimeout(() => {
-      onVideoLoaded(`Transmisión en Vivo (${rtspUrl})`);
-      setIsLiveConnected(false);
+  const handleStartCamera = async () => {
+    setErrorMsg(null);
+    setIsConnecting(true);
+    try {
+      const resConstraints =
+        videoQuality === '1080p'
+          ? { width: { ideal: 1920 }, height: { ideal: 1080 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 } };
+
+      let videoConstraint: MediaTrackConstraints = { ...resConstraints };
+
+      if (selectedDeviceId === 'auto-rear') {
+        videoConstraint.facingMode = { ideal: 'environment' };
+      } else if (selectedDeviceId === 'auto-front') {
+        videoConstraint.facingMode = { ideal: 'user' };
+      } else {
+        videoConstraint.deviceId = { exact: selectedDeviceId };
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: videoConstraint,
+        audio: false,
+      });
+
+      const activeTrack = stream.getVideoTracks()[0];
+      const camName = activeTrack?.label || 'Cámara en Vivo';
+
+      onLiveStreamConnected(stream, `En Vivo: ${camName}`, { autoRecord });
       onClose();
-    }, 1500);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo acceder a la cámara. Verifica los permisos del navegador.';
+      setErrorMsg(`No se pudo iniciar la cámara: ${msg}`);
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const handleStartScreenCapture = async () => {
+    setErrorMsg(null);
+    setIsConnecting(true);
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 } },
+        audio: false,
+      });
+      onLiveStreamConnected(stream, 'En Vivo: Captura de Pantalla / Stream', { autoRecord });
+      onClose();
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Captura cancelada por el usuario.';
+      setErrorMsg(`No se pudo iniciar la captura de pantalla: ${msg}`);
+    } finally {
+      setIsConnecting(false);
+    }
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Modal de Subida de Vídeo" className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="glass-card rounded-3xl w-full max-w-2xl p-6 flex flex-col gap-5 relative overflow-hidden shadow-2xl">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Modal de Subida de Vídeo y En Vivo"
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4"
+    >
+      <div className="glass-card rounded-3xl w-full max-w-2xl p-6 flex flex-col gap-5 relative overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto custom-scrollbar">
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -109,170 +172,224 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
             </div>
             <div>
               <h2 className="text-base font-extrabold text-white">
-                Ingesta de Vídeo & Streaming en Vivo
+                Ingesta Real de Vídeo, Cámara & Celular En Vivo
               </h2>
               <p className="text-xs text-slate-400">
-                Sube un vídeo y nosotros nos encargamos del procesamiento IA pesado en nuestros servidores GPU.
+                Sube un partido o conecta tu celular / cámara HDMI / OBS y graba el partido automáticamente en tu biblioteca.
               </p>
             </div>
           </div>
-          {!isProcessing && (
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* Tab Switcher: Archivo vs Streaming en Vivo */}
-        {!isProcessing && (
-          <div className="grid grid-cols-2 gap-2 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
-            <button
-              onClick={() => setActiveTab('upload')}
-              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                activeTab === 'upload'
-                  ? 'bg-emerald-500 text-slate-950 shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <UploadCloud className="w-4 h-4" />
-              <span>Subir Archivo de Vídeo</span>
-            </button>
+        {/* Tab Switcher */}
+        <div className="grid grid-cols-2 gap-2 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+          <button
+            onClick={() => {
+              setActiveTab('upload');
+              setErrorMsg(null);
+            }}
+            className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+              activeTab === 'upload'
+                ? 'bg-emerald-500 text-slate-950 shadow-md'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <UploadCloud className="w-4 h-4" />
+            <span>Subir Vídeo de Partido</span>
+          </button>
 
-            <button
-              onClick={() => setActiveTab('live')}
-              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                activeTab === 'live'
-                  ? 'bg-emerald-500 text-slate-950 shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Radio className="w-4 h-4 text-rose-500 animate-pulse" />
-              <span>Filmación en Vivo (RTSP)</span>
-            </button>
+          <button
+            onClick={() => {
+              setActiveTab('live');
+              setErrorMsg(null);
+            }}
+            className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+              activeTab === 'live'
+                ? 'bg-emerald-500 text-slate-950 shadow-md'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Radio className="w-4 h-4 text-rose-500 animate-pulse" />
+            <span>Cámara / Celular En Vivo</span>
+          </button>
+        </div>
+
+        {errorMsg && (
+          <div className="bg-rose-500/10 border border-rose-500/20 text-rose-300 p-3 rounded-xl text-xs flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <p>{errorMsg}</p>
           </div>
         )}
 
-        {/* Tab 1: Subir Archivo Local */}
+        {/* Tab 1: Archivo de Vídeo Real */}
         {activeTab === 'upload' && (
           <div className="flex flex-col gap-3">
-            {errorMsg && (
-              <div className="bg-rose-500/10 border border-rose-500/20 text-rose-400 p-3 rounded-xl text-xs flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <p>{errorMsg}</p>
+            <label className="border-2 border-dashed border-slate-700 hover:border-emerald-400 bg-slate-950/60 rounded-2xl p-9 flex flex-col items-center justify-center gap-4 cursor-pointer transition-all hover:bg-slate-900/40 group">
+              <input
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime,video/*"
+                className="hidden"
+                onChange={handleFileUpload}
+              />
+              <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform shadow-lg group-hover:shadow-emerald-500/20 group-hover:border-emerald-500/30">
+                <FileVideo className="w-8 h-8" />
               </div>
-            )}
-            {!isProcessing ? (
-              <label className="border-2 border-dashed border-slate-700 hover:border-emerald-400 bg-slate-950/60 rounded-2xl p-10 flex flex-col items-center justify-center gap-4 cursor-pointer transition-all hover:bg-slate-900/40 group">
-                <input
-                  type="file"
-                  accept="video/mp4,video/webm,video/quicktime,video/mkv"
-                  className="hidden"
-                  onChange={handleFileUpload}
-                />
-                <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform shadow-lg group-hover:shadow-emerald-500/20 group-hover:border-emerald-500/30">
-                  <FileVideo className="w-8 h-8" />
-                </div>
-                <div className="text-center">
-                  <span className="text-sm font-bold text-slate-200 group-hover:text-emerald-400 transition-colors block mb-1.5">
-                    Haz clic o arrastra tu vídeo aquí (MP4, MOV, WebM)
-                  </span>
-                  <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-                    Los algoritmos de Visión por Computador requieren tarjetas gráficas potentes. Al subir el vídeo, se procesará en un servidor Cloud con GPUs NVIDIA en tiempo récord.
-                  </p>
-                </div>
-              </label>
-            ) : (
-              <div className="bg-slate-950/80 rounded-2xl p-5 border border-slate-800 flex flex-col gap-5 shadow-inner">
-                {/* Status Header */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 shadow-inner">
-                      <Server className="w-5 h-5 text-emerald-400 animate-pulse" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-emerald-400 flex items-center gap-2">
-                        {progress < 100 && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        {stage}
-                      </h3>
-                      <p className="text-xs text-slate-400 font-mono mt-0.5">
-                        [Cloud AI Engine] NVIDIA A100 GPU Cluster
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="font-mono text-2xl font-black text-white">{progress}%</span>
-                  </div>
-                </div>
-                
-                {/* Progress Bar */}
-                <div className="h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                  <div
-                    className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300 ease-out shadow-[0_0_10px_rgba(16,185,129,0.4)]"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-
-                {/* Terminal Log Window */}
-                <div className="bg-[#0D1117] border border-slate-800 rounded-xl p-3 h-48 overflow-y-auto font-mono text-[10px] leading-relaxed flex flex-col gap-1.5 custom-scrollbar shadow-inner relative mt-1">
-                  <div className="sticky top-0 left-0 bg-[#0D1117]/90 backdrop-blur-sm pb-2 mb-1 border-b border-slate-800/50 flex items-center gap-2 text-slate-500 z-10">
-                    <Terminal className="w-3 h-3" />
-                    <span>camilytics-ai-node-01 ~ GPU: A100-SXM4-40GB ~ status: PROCESSING</span>
-                  </div>
-                  {logs.map((log, i) => (
-                    <div key={i} className="text-slate-300 animate-in fade-in slide-in-from-bottom-2 duration-300 flex items-start gap-2">
-                      <span className="text-cyan-500 shrink-0">[{log.time}]</span> 
-                      <span className="text-slate-300">{log.msg}</span>
-                    </div>
-                  ))}
-                  <div ref={logsEndRef} />
-                </div>
+              <div className="text-center">
+                <span className="text-sm font-bold text-slate-200 group-hover:text-emerald-400 transition-colors block mb-1.5">
+                  Haz clic para cargar tu vídeo real (MP4, MOV, WebM)
+                </span>
+                <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                  Se carga al instante en el reproductor. Podrás escanear jugadas, guardar el partido completo en tu Biblioteca y entrenar la IA con tus correcciones.
+                </p>
               </div>
-            )}
+            </label>
           </div>
         )}
 
-        {/* Tab 2: Streaming en Vivo */}
-        {activeTab === 'live' && !isProcessing && (
-          <div className="bg-slate-950/60 p-5 rounded-2xl border border-slate-800 flex flex-col gap-4">
-            <div>
-              <label className="text-xs font-bold text-slate-300 block mb-1">
-                URL del Flujo de Cámara en Vivo (RTSP, RTMP o WebRTC):
+        {/* Tab 2: Selector de Cámara + Grabación Estilo Veo */}
+        {activeTab === 'live' && (
+          <div className="flex flex-col gap-4">
+            {/* Selector de Cámara y Calidad */}
+            <div className="bg-slate-950/75 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                  <Camera className="w-4 h-4 text-emerald-400" />
+                  Configuración de Cámara / Celular
+                </span>
+                <button
+                  type="button"
+                  onClick={() => loadCameraDevices(true)}
+                  disabled={isRefreshingDevices}
+                  className="flex items-center gap-1 text-[11px] font-semibold text-cyan-400 hover:text-cyan-300"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isRefreshingDevices ? 'animate-spin' : ''}`} />
+                  Detectar cámaras conectadas
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] text-slate-400 font-semibold block mb-1">
+                    Dispositivo de Vídeo (Celular, USB, Capturadora HDMI, OBS)
+                  </label>
+                  <select
+                    value={selectedDeviceId}
+                    onChange={(e) => setSelectedDeviceId(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-400"
+                  >
+                    <option value="auto-rear">Automático — Cámara Trasera (Celular / Campo)</option>
+                    <option value="auto-front">Automático — Cámara Frontal / Webcam</option>
+                    {cameras.map((cam, idx) => (
+                      <option key={cam.deviceId} value={cam.deviceId}>
+                        {cam.label || `Cámara conectada #${idx + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] text-slate-400 font-semibold block mb-1">
+                    Calidad de Vídeo
+                  </label>
+                  <select
+                    value={videoQuality}
+                    onChange={(e) => setVideoQuality(e.target.value as VideoQuality)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-400"
+                  >
+                    <option value="720p">720p HD (Más fluido)</option>
+                    <option value="1080p">1080p Full HD (Detalle)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Opción de Grabación Automática Estilo Veo */}
+              <label className="flex items-center justify-between gap-3 bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2.5 cursor-pointer">
+                <div className="flex items-center gap-2">
+                  <Circle className={`w-3.5 h-3.5 ${autoRecord ? 'text-rose-500 fill-rose-500 animate-pulse' : 'text-slate-500'}`} />
+                  <div>
+                    <div className="text-xs font-bold text-slate-100">
+                      Grabar partido automáticamente (Estilo Veo)
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Guarda el vídeo completo junto a todos los clips IA en tu Biblioteca al finalizar.
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={autoRecord}
+                  onChange={(e) => setAutoRecord(e.target.checked)}
+                  className="w-4 h-4 accent-emerald-500 rounded"
+                />
               </label>
-              <input
-                type="text"
-                value={rtspUrl}
-                onChange={(e) => setRtspUrl(e.target.value)}
-                placeholder="rtsp://192.168.1.50:554/live/stream o rtmp://localhost/live"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-emerald-400 focus:outline-none focus:border-emerald-400 transition-colors"
-              />
             </div>
 
-            <div className="p-3 bg-slate-900/80 rounded-xl border border-slate-800 text-[11px] text-slate-400 space-y-1">
-              <div className="font-bold text-slate-200">💡 ¿Cómo filmar en vivo gratis?</div>
-              <div>• Puedes usar <strong>OBS Studio</strong> en un portátil conectado a la cámara.</div>
-              <div>• O una app móvil gratuita como <strong>Larix Broadcaster</strong> en tu iPhone/Android.</div>
-              <div>• La IA de CamiLytics Cloud procesará cada segundo en directo para enviar alertas al banquillo en tiempo real.</div>
-            </div>
+            {/* Botones de Conexión */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                onClick={handleStartCamera}
+                disabled={isConnecting}
+                className="bg-slate-950/70 hover:bg-slate-900 border border-emerald-500/40 hover:border-emerald-400 rounded-2xl p-4 flex flex-col items-start gap-2.5 text-left transition-all group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition-transform">
+                  <Camera className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white mb-0.5">
+                    Iniciar Cámara Seleccionada
+                  </h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Celular directo, DroidCam/Iriun, capturadora HDMI-USB o OBS Virtual Camera.
+                  </p>
+                </div>
+                <span className="text-xs font-bold text-emerald-400 flex items-center gap-1 mt-auto">
+                  <Sparkles className="w-3.5 h-3.5" /> Conectar Ahora →
+                </span>
+              </button>
 
+              <button
+                onClick={handleStartScreenCapture}
+                disabled={isConnecting}
+                className="bg-slate-950/70 hover:bg-slate-900 border border-slate-800 hover:border-cyan-500/50 rounded-2xl p-4 flex flex-col items-start gap-2.5 text-left transition-all group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 group-hover:scale-105 transition-transform">
+                  <MonitorPlay className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white mb-0.5">
+                    Capturar Transmisión / Pantalla
+                  </h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Graba y analiza en vivo cualquier partido desde YouTube, TV o pestaña web.
+                  </p>
+                </div>
+                <span className="text-xs font-bold text-cyan-400 flex items-center gap-1 mt-auto">
+                  <Sparkles className="w-3.5 h-3.5" /> Capturar Pantalla →
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Footer */}
+        {onRestoreDemo && (
+          <div className="flex items-center justify-between pt-3 border-t border-slate-800 text-xs text-slate-400">
+            <span>¿Solo quieres probar la interfaz con datos de ejemplo?</span>
             <button
-              onClick={handleConnectLive}
-              disabled={isLiveConnected}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all mt-2"
+              onClick={() => {
+                onRestoreDemo();
+                onClose();
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700"
             >
-              {isLiveConnected ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Sincronizando flujo en directo con la IA...</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>Conectar Filmación en Vivo</span>
-                </>
-              )}
+              <RotateCcw className="w-3.5 h-3.5" />
+              Volver a Partido Demo
             </button>
           </div>
         )}

@@ -1,0 +1,349 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Global Hardened Primitives ===
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'lemuzmujiquita@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isTeamMember(teamId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+    }
+
+    function getTeamMemberRole(teamId) {
+      return get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isTeamCoachOrOwner(teamId) {
+      return isTeamMember(teamId) && getTeamMemberRole(teamId) in ['owner', 'coach'];
+    }
+
+    function isTeamOwner(teamId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/teams/$(teamId)) &&
+        get(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid;
+    }
+
+    function isTeamOwnerAfter(teamId) {
+      return isVerifiedUser() &&
+        existsAfter(/databases/$(database)/documents/teams/$(teamId)) &&
+        getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid;
+    }
+
+    // === Validation Blueprints (Anti-Update-Gap) ===
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredRole', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'preferredRole', 'activeTeamId', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.preferredRole in ['coach', 'player'] &&
+        (!('activeTeamId' in data) || (data.activeTeamId is string && data.activeTeamId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeam(data, teamId) {
+      return data.keys().hasAll(['id', 'name', 'primaryColor', 'ownerId', 'inviteCode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'clubCategory', 'primaryColor', 'secondaryColor', 'ownerId', 'inviteCode', 'createdAt', 'updatedAt']) &&
+        data.id == teamId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        (!('clubCategory' in data) || (data.clubCategory is string && data.clubCategory.size() <= 60)) &&
+        data.primaryColor is string && data.primaryColor.size() <= 16 && data.primaryColor.matches('^#[0-9a-fA-F]{6}$') &&
+        (!('secondaryColor' in data) || (data.secondaryColor is string && data.secondaryColor.size() <= 16 && data.secondaryColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+        isValidId(data.ownerId) &&
+        isValidInviteCode(data.inviteCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInviteCodeDoc(data, code) {
+      return data.keys().hasAll(['code', 'teamId', 'teamName', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'teamId', 'teamName', 'ownerId', 'createdAt']) &&
+        data.code == code &&
+        isValidInviteCode(data.code) &&
+        isValidId(data.teamId) &&
+        data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 80 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTeamMember(data, teamId, memberId) {
+      return data.keys().hasAll(['uid', 'teamId', 'displayName', 'role', 'jerseyNumber', 'position', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'teamId', 'displayName', 'role', 'jerseyNumber', 'position', 'inviteCodeUsed', 'joinedAt', 'updatedAt']) &&
+        data.uid == memberId &&
+        data.teamId == teamId &&
+        isValidId(data.uid) &&
+        isValidId(data.teamId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['owner', 'coach', 'player'] &&
+        data.jerseyNumber is number && data.jerseyNumber >= 0 && data.jerseyNumber <= 99 &&
+        data.position in ['GK', 'DEF', 'MID', 'FWD', 'STAFF'] &&
+        (!('inviteCodeUsed' in data) || (data.inviteCodeUsed is string && data.inviteCodeUsed.size() <= 12)) &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCloudMatch(data, teamId, matchId) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'ownerId', 'title', 'date', 'durationSeconds',
+          'homeTeamName', 'awayTeamName', 'clipsCount', 'z1Count', 'z2Count', 'z3Count',
+          'clips', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'ownerId', 'title', 'competition', 'date', 'durationSeconds',
+          'homeTeamName', 'awayTeamName', 'homeColor', 'awayColor', 'homeScore', 'awayScore',
+          'videoExternalUrl', 'clipsCount', 'z1Count', 'z2Count', 'z3Count',
+          'clips', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == matchId &&
+        data.teamId == teamId &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.ownerId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        (!('competition' in data) || (data.competition is string && data.competition.size() <= 80)) &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 20 &&
+        data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 20000 &&
+        data.homeTeamName is string && data.homeTeamName.size() >= 1 && data.homeTeamName.size() <= 80 &&
+        data.awayTeamName is string && data.awayTeamName.size() >= 1 && data.awayTeamName.size() <= 80 &&
+        (!('homeColor' in data) || (data.homeColor is string && data.homeColor.size() <= 16)) &&
+        (!('awayColor' in data) || (data.awayColor is string && data.awayColor.size() <= 16)) &&
+        (!('homeScore' in data) || (data.homeScore is number && data.homeScore >= 0 && data.homeScore <= 99)) &&
+        (!('awayScore' in data) || (data.awayScore is number && data.awayScore >= 0 && data.awayScore <= 99)) &&
+        (!('videoExternalUrl' in data) || (data.videoExternalUrl is string && data.videoExternalUrl.size() <= 600)) &&
+        data.clipsCount is number && data.clipsCount >= 0 && data.clipsCount <= 500 &&
+        data.z1Count is number && data.z1Count >= 0 && data.z1Count <= 500 &&
+        data.z2Count is number && data.z2Count >= 0 && data.z2Count <= 500 &&
+        data.z3Count is number && data.z3Count >= 0 && data.z3Count <= 500 &&
+        data.clips is list && data.clips.size() <= 80 &&
+        (data.clips.size() == 0 || data.clips[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCloudPlaylist(data, teamId, playlistId) {
+      return data.keys().hasAll(['id', 'teamId', 'matchId', 'authorId', 'name', 'clipIds', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'teamId', 'matchId', 'authorId', 'name', 'description', 'clipIds', 'createdAt', 'updatedAt']) &&
+        data.id == playlistId &&
+        data.teamId == teamId &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.matchId) &&
+        isValidId(data.authorId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        data.clipIds is list && data.clipIds.size() <= 50 &&
+        (data.clipIds.size() == 0 || data.clipIds[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // === 1. Users Collection (PII Isolated) ===
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        (isOwner(userId) || isAdmin()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'preferredRole', 'activeTeamId', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // === 2. Invite Codes (Exact-Get Lookup Only, Zero Enumeration) ===
+    match /inviteCodes/{code} {
+      allow get: if isVerifiedUser() && isValidInviteCode(code);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidInviteCode(code) &&
+        isValidInviteCodeDoc(incoming(), code) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/teams/$(incoming().teamId));
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidInviteCode(code) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // === 3. Teams & Subcollections (Master Gate RBAC) ===
+    match /teams/{teamId} {
+      allow get: if isVerifiedUser() && isValidId(teamId) && (
+        isTeamMember(teamId) ||
+        (resource != null && resource.data.ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedUser() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(teamId) &&
+        isValidTeam(incoming(), teamId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(teamId) &&
+        isValidTeam(incoming(), teamId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'clubCategory', 'primaryColor', 'secondaryColor', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(teamId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // --- Members Subcollection ---
+      match /members/{memberId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(memberId) && (
+          isTeamMember(teamId) || isOwner(memberId) || isAdmin()
+        );
+        allow list: if isVerifiedUser() && (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin());
+        allow create: if isVerifiedUser() &&
+          isValidId(teamId) && isValidId(memberId) &&
+          isValidTeamMember(incoming(), teamId, memberId) &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/teams/$(teamId)) && (
+            // Owner bootstrapping their own owner membership atomically with team creation
+            (memberId == request.auth.uid && incoming().role == 'owner' && isTeamOwnerAfter(teamId)) ||
+            // Player self-joining with exact valid invite code (cannot self-assign coach/owner)
+            (memberId == request.auth.uid &&
+              incoming().role == 'player' &&
+              'inviteCodeUsed' in incoming() &&
+              incoming().inviteCodeUsed == getAfter(/databases/$(database)/documents/teams/$(teamId)).data.inviteCode) ||
+            // Team owner directly adding a member
+            isTeamOwnerAfter(teamId) ||
+            isAdmin()
+          );
+        allow update: if isVerifiedUser() &&
+          isValidId(teamId) && isValidId(memberId) &&
+          isValidTeamMember(incoming(), teamId, memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().teamId == existing().teamId &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            // Tier 1 (Team Owner): can update role, jerseyNumber, position, displayName
+            (isTeamOwner(teamId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'jerseyNumber', 'position', 'displayName', 'updatedAt'])) ||
+            // Tier 2 (Self): can only update own jerseyNumber, position, displayName (NEVER role)
+            (isOwner(memberId) &&
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['jerseyNumber', 'position', 'displayName', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(memberId) && (
+          isTeamOwner(teamId) || isOwner(memberId) || isAdmin()
+        );
+      }
+
+      // --- Cloud Matches Subcollection ---
+      match /matches/{matchId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(matchId) && (
+          isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()
+        );
+        allow list: if isVerifiedUser() && (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin());
+        allow create: if isVerifiedUser() &&
+          isValidId(teamId) && isValidId(matchId) &&
+          isValidCloudMatch(incoming(), teamId, matchId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)) &&
+          (isTeamCoachOrOwner(teamId) || isTeamOwner(teamId) || isAdmin());
+        allow update: if isVerifiedUser() &&
+          isValidId(teamId) && isValidId(matchId) &&
+          isValidCloudMatch(incoming(), teamId, matchId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isTeamCoachOrOwner(teamId) || isTeamOwner(teamId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'competition', 'date', 'durationSeconds',
+            'homeTeamName', 'awayTeamName', 'homeColor', 'awayColor',
+            'homeScore', 'awayScore', 'videoExternalUrl',
+            'clipsCount', 'z1Count', 'z2Count', 'z3Count', 'clips', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(matchId) && (
+          isTeamCoachOrOwner(teamId) || isTeamOwner(teamId) || isAdmin()
+        );
+      }
+
+      // --- Cloud Playlists Subcollection ---
+      match /playlists/{playlistId} {
+        allow get: if isVerifiedUser() && isValidId(teamId) && isValidId(playlistId) && (
+          isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()
+        );
+        allow list: if isVerifiedUser() && (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin());
+        allow create: if isVerifiedUser() &&
+          isValidId(teamId) && isValidId(playlistId) &&
+          isValidCloudPlaylist(incoming(), teamId, playlistId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)) &&
+          (isTeamCoachOrOwner(teamId) || isTeamOwner(teamId) || isAdmin());
+        allow update: if isVerifiedUser() &&
+          isValidId(teamId) && isValidId(playlistId) &&
+          isValidCloudPlaylist(incoming(), teamId, playlistId) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isTeamCoachOrOwner(teamId) || isTeamOwner(teamId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'clipIds', 'matchId', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(playlistId) && (
+          isTeamCoachOrOwner(teamId) || isTeamOwner(teamId) || isAdmin()
+        );
+      }
+    }
+  }
+}

@@ -1,7 +1,14 @@
 import React, { useRef, useEffect } from 'react';
 import { MatchFrame, PlayerTrackFrame } from '../../types/tracking';
+import {
+  AttackDirection,
+  CameraMode,
+  CameraViewportEstimate,
+  PitchZone,
+  PITCH_ZONES_CATALOG,
+} from '../../types/events';
 import { HomographyEngine } from '../../engine/homographyEngine';
-import { Crosshair, Shield, Zap } from 'lucide-react';
+import { Crosshair, Shield, Zap, Compass } from 'lucide-react';
 
 interface PitchRadarProps {
   currentFrame: MatchFrame | null;
@@ -9,6 +16,13 @@ interface PitchRadarProps {
   onSelectPlayer: (id: string | null) => void;
   homeColor?: string;
   awayColor?: string;
+  showZones?: boolean;
+  cameraMode?: CameraMode;
+  cameraViewport?: CameraViewportEstimate | null;
+  attackDirection?: AttackDirection;
+  activeZone?: PitchZone | null;
+  aiBallPos?: { x: number; y: number } | null;
+  isRealVideoMode?: boolean;
 }
 
 export const PitchRadar: React.FC<PitchRadarProps> = ({
@@ -16,9 +30,24 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
   selectedPlayerId,
   onSelectPlayer,
   homeColor = '#00F5D4',
-  awayColor = '#FF4B4B'
+  awayColor = '#FF4B4B',
+  showZones = true,
+  cameraMode = 'moving',
+  cameraViewport = null,
+  attackDirection = 'left-to-right',
+  activeZone = null,
+  aiBallPos = null,
+  isRealVideoMode = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const effectiveActiveZone: PitchZone | null =
+    activeZone ||
+    (aiBallPos
+      ? HomographyEngine.getPitchZone(aiBallPos.x, attackDirection)
+      : currentFrame
+      ? HomographyEngine.getPitchZone(currentFrame.ball.pitchPos.x, attackDirection)
+      : null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -29,17 +58,14 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
     const width = canvas.width;
     const height = canvas.height;
 
-    // 1. Limpiar y dibujar césped táctico oscuro
     ctx.clearRect(0, 0, width, height);
 
-    // Fondo del campo con gradiente verde oscuro táctico
     const pitchGrad = ctx.createLinearGradient(0, 0, width, height);
     pitchGrad.addColorStop(0, '#061a12');
     pitchGrad.addColorStop(1, '#020b08');
     ctx.fillStyle = pitchGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // Franjas de corte de césped sutiles
     const stripes = 10;
     const stripeW = width / stripes;
     for (let s = 0; s < stripes; s += 2) {
@@ -47,49 +73,76 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
       ctx.fillRect(s * stripeW, 0, stripeW, height);
     }
 
-    // 2. Líneas reglamentarias del campo (Blanco traslúcido)
+    // Dibujar Zonas 1, 2 y 3 en el Radar 2D
+    if (showZones) {
+      const innerW = width - 8;
+      const innerH = height - 8;
+      const thirdW = innerW / 3;
+      const orderedZones: PitchZone[] =
+        attackDirection === 'left-to-right'
+          ? ['ZONA_1', 'ZONA_2', 'ZONA_3']
+          : ['ZONA_3', 'ZONA_2', 'ZONA_1'];
+
+      orderedZones.forEach((zoneId, idx) => {
+        const x = 4 + idx * thirdW;
+        const meta = PITCH_ZONES_CATALOG[zoneId];
+        const isActive = effectiveActiveZone === zoneId;
+
+        ctx.fillStyle = isActive ? hexToRgba(meta.color, 0.18) : hexToRgba(meta.color, 0.04);
+        ctx.fillRect(x, 4, thirdW, innerH);
+
+        if (idx > 0) {
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, 4);
+          ctx.lineTo(x, height - 4);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.fillStyle = isActive ? meta.color : 'rgba(226, 232, 240, 0.55)';
+        ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(meta.shortLabel.toUpperCase(), x + thirdW / 2, 10);
+      });
+    }
+
+    // Líneas reglamentarias del campo
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
     ctx.lineWidth = 1.5;
-
-    // Perímetro
     ctx.strokeRect(4, 4, width - 8, height - 8);
 
-    // Línea de medio campo
     ctx.beginPath();
     ctx.moveTo(width / 2, 4);
     ctx.lineTo(width / 2, height - 4);
     ctx.stroke();
 
-    // Círculo central
     const centerRadius = (9.15 / HomographyEngine.PITCH_LENGTH_METERS) * width;
     ctx.beginPath();
     ctx.arc(width / 2, height / 2, centerRadius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Punto central
     ctx.beginPath();
     ctx.arc(width / 2, height / 2, 2.5, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
     ctx.fill();
 
-    // Áreas Grandes (16.5m de fondo, 40.32m de ancho)
     const boxDepth = (16.5 / HomographyEngine.PITCH_LENGTH_METERS) * width;
     const boxHeight = (40.32 / HomographyEngine.PITCH_WIDTH_METERS) * height;
     const boxTop = (height - boxHeight) / 2;
-
-    // Área izquierda (Home)
     ctx.strokeRect(4, boxTop, boxDepth, boxHeight);
-    // Área derecha (Away)
     ctx.strokeRect(width - 4 - boxDepth, boxTop, boxDepth, boxHeight);
 
-    // Áreas Pequeñas (5.5m)
     const smallDepth = (5.5 / HomographyEngine.PITCH_LENGTH_METERS) * width;
     const smallHeight = (18.32 / HomographyEngine.PITCH_WIDTH_METERS) * height;
     const smallTop = (height - smallHeight) / 2;
     ctx.strokeRect(4, smallTop, smallDepth, smallHeight);
     ctx.strokeRect(width - 4 - smallDepth, smallTop, smallDepth, smallHeight);
 
-    // Porterías exteriores
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 2.5;
     const goalHeight = (7.32 / HomographyEngine.PITCH_WIDTH_METERS) * height;
@@ -97,10 +150,69 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
     ctx.strokeRect(0, goalTop, 4, goalHeight);
     ctx.strokeRect(width - 4, goalTop, 4, goalHeight);
 
+    // En modo vídeo real / en vivo, mostramos el cono de encuadre de la cámara móvil + el balón estimado por IA
+    if (isRealVideoMode) {
+      if (cameraMode === 'moving' && cameraViewport) {
+        const startRatio = Math.max(0, Math.min(1, cameraViewport.xStartMeters / HomographyEngine.PITCH_LENGTH_METERS));
+        const endRatio = Math.max(startRatio + 0.08, Math.min(1, cameraViewport.xEndMeters / HomographyEngine.PITCH_LENGTH_METERS));
+        const x1 = 4 + startRatio * (width - 8);
+        const x2 = 4 + endRatio * (width - 8);
+        const midX = (x1 + x2) / 2;
+
+        // Trapezoide (cono de cámara) desde la banda inferior hacia el sector enfocado
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x1, 4);
+        ctx.lineTo(x2, 4);
+        ctx.lineTo(Math.min(width - 4, midX + (x2 - x1) * 0.25), height - 4);
+        ctx.lineTo(Math.max(4, midX - (x2 - x1) * 0.25), height - 4);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Etiqueta CÁMARA en la base del cono
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(midX - 30, height - 20, 60, 14, 4);
+        ctx.fill();
+        ctx.fillStyle = '#38BDF8';
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('CÁMARA', midX, height - 13);
+        ctx.restore();
+      }
+
+      if (aiBallPos) {
+        const bNorm = HomographyEngine.pitchToNormalizedCanvas(aiBallPos);
+        const bx = bNorm.x * width;
+        const by = bNorm.y * height;
+
+        ctx.beginPath();
+        ctx.arc(bx, by, 14, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0, 245, 212, 0.22)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(bx, by, 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.strokeStyle = '#00F5D4';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      return;
+    }
+
     if (!currentFrame) return;
 
-    // 3. Dibujar Línea Defensiva de cada equipo (Conectando a los 4 defensas)
-    const homeDefenders = currentFrame.players.filter(p => p.team === 'home' && p.role === 'DEF');
+    // Línea defensiva en modo demo
+    const homeDefenders = currentFrame.players.filter((p) => p.team === 'home' && p.role === 'DEF');
     if (homeDefenders.length >= 2) {
       ctx.save();
       ctx.strokeStyle = `${homeColor}44`;
@@ -118,7 +230,7 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
       ctx.restore();
     }
 
-    // 4. Dibujar Jugadores (22 Nodos Tácticos)
+    // Jugadores (22 Nodos)
     for (const p of currentFrame.players) {
       const norm = HomographyEngine.pitchToNormalizedCanvas(p.pitchPos);
       const px = norm.x * width;
@@ -128,7 +240,6 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
       let color = p.team === 'home' ? homeColor : awayColor;
       if (p.role === 'GK') color = '#10B981';
 
-      // Aura de selección
       if (isSelected) {
         ctx.beginPath();
         ctx.arc(px, py, 13, 0, Math.PI * 2);
@@ -139,7 +250,6 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
         ctx.stroke();
       }
 
-      // Nodo del jugador
       ctx.beginPath();
       ctx.arc(px, py, isSelected ? 8 : 7, 0, Math.PI * 2);
       ctx.fillStyle = color;
@@ -148,7 +258,6 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Dorsal dentro o arriba del punto
       ctx.fillStyle = '#0F172A';
       ctx.font = 'bold 9px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
@@ -156,19 +265,17 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
       ctx.fillText(p.number.toString(), px, py);
     }
 
-    // 5. Balón de Fútbol
+    // Balón
     if (currentFrame.ball && currentFrame.ball.isInPlay) {
       const bNorm = HomographyEngine.pitchToNormalizedCanvas(currentFrame.ball.pitchPos);
       const bx = bNorm.x * width;
       const by = bNorm.y * height;
 
-      // Halo amarillo del balón
       ctx.beginPath();
       ctx.arc(bx, by, 7, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255, 230, 0, 0.35)';
       ctx.fill();
 
-      // Balón
       ctx.beginPath();
       ctx.arc(bx, by, 3.5, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF';
@@ -177,17 +284,27 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-  }, [currentFrame, selectedPlayerId, homeColor, awayColor]);
+  }, [
+    currentFrame,
+    selectedPlayerId,
+    homeColor,
+    awayColor,
+    showZones,
+    cameraMode,
+    cameraViewport,
+    attackDirection,
+    effectiveActiveZone,
+    aiBallPos,
+    isRealVideoMode,
+  ]);
 
-  // Manejar clic en el radar para seleccionar jugador
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas || !currentFrame) return;
+    if (!canvas || !currentFrame || isRealVideoMode) return;
     const rect = canvas.getBoundingClientRect();
     const clickX = ((e.clientX - rect.left) / rect.width) * HomographyEngine.PITCH_LENGTH_METERS;
     const clickY = ((e.clientY - rect.top) / rect.height) * HomographyEngine.PITCH_WIDTH_METERS;
 
-    // Buscar jugador más cercano a menos de 5 metros
     let closest: PlayerTrackFrame | null = null;
     let minDist = 5.0;
 
@@ -205,22 +322,30 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
   return (
     <div className="glass-card p-3 flex flex-col gap-2">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
           <h3 className="text-sm font-bold text-slate-200 tracking-wide uppercase flex items-center gap-1.5">
             <Crosshair className="w-3.5 h-3.5 text-emerald-400" />
-            Radar Táctico 2D (Homografía)
+            Radar 2D · Zonas 1-2-3
           </h3>
         </div>
-        <div className="flex items-center gap-3 text-xs font-semibold text-slate-400">
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" /> Local
+        {effectiveActiveZone ? (
+          <span
+            className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${PITCH_ZONES_CATALOG[effectiveActiveZone].bgClass}`}
+          >
+            {PITCH_ZONES_CATALOG[effectiveActiveZone].label}
           </span>
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> Visitante
-          </span>
-        </div>
+        ) : (
+          <div className="flex items-center gap-3 text-xs font-semibold text-slate-400">
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" /> Local
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> Visitante
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Canvas Radar */}
@@ -235,8 +360,8 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
         />
       </div>
 
-      {/* Live Ball & Danger Metrics Footer */}
-      {currentFrame && (
+      {/* Live Zone / Ball Metrics Footer */}
+      {!isRealVideoMode && currentFrame ? (
         <div className="grid grid-cols-2 gap-2 pt-1">
           <div className="bg-slate-950/60 px-2.5 py-1.5 rounded-lg border border-slate-800 flex items-center justify-between text-sm">
             <span className="text-slate-400 text-xs flex items-center gap-1">
@@ -251,14 +376,60 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
             <span className="text-slate-400 text-xs flex items-center gap-1">
               <Shield className="w-3 h-3 text-cyan-400" /> Peligro Jugada:
             </span>
-            <span className={`font-mono font-bold ${
-              currentFrame.dangerIndex > 75 ? 'text-rose-400' : currentFrame.dangerIndex > 45 ? 'text-yellow-400' : 'text-emerald-400'
-            }`}>
+            <span
+              className={`font-mono font-bold ${
+                currentFrame.dangerIndex > 75
+                  ? 'text-rose-400'
+                  : currentFrame.dangerIndex > 45
+                  ? 'text-yellow-400'
+                  : 'text-emerald-400'
+              }`}
+            >
               {currentFrame.dangerIndex}%
             </span>
           </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5 pt-1">
+          <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+            {(['ZONA_1', 'ZONA_2', 'ZONA_3'] as PitchZone[]).map((z) => {
+              const meta = PITCH_ZONES_CATALOG[z];
+              const isActive = effectiveActiveZone === z;
+              return (
+                <div
+                  key={z}
+                  className={`px-2 py-1 rounded-lg border font-semibold transition-all ${
+                    isActive
+                      ? meta.bgClass
+                      : 'bg-slate-950/60 border-slate-800 text-slate-500'
+                  }`}
+                >
+                  {meta.shortLabel}
+                </div>
+              );
+            })}
+          </div>
+          {cameraMode === 'moving' && cameraViewport && (
+            <div className="bg-slate-950/70 px-2.5 py-1.5 rounded-lg border border-slate-800 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-cyan-300 flex items-center gap-1 truncate">
+                <Compass className="w-3 h-3 shrink-0" />
+                <span className="truncate">{cameraViewport.detectedLandmark}</span>
+              </span>
+              <span className="font-mono text-slate-400 shrink-0">
+                {Math.round(cameraViewport.xStartMeters)}–{Math.round(cameraViewport.xEndMeters)}m
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 };
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}

@@ -46,26 +46,36 @@ export const Timeline: React.FC<TimelineProps> = ({
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${ms}`;
   };
 
-  const handleProgressBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleSeekClientX = (clientX: number) => {
     const bar = progressBarRef.current;
     if (!bar) return;
     const rect = bar.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     onSeek(ratio * duration);
+  };
+
+  const handleProgressBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    handleSeekClientX(e.clientX);
+  };
+
+  const handleProgressBarTouch = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length > 0) {
+      handleSeekClientX(e.touches[0].clientX);
+    }
   };
 
   const progressPercent = (currentTime / (duration || 1)) * 100;
 
   return (
-    <div className="glass-card p-3 flex flex-col gap-2.5">
-      {/* Top Controls Bar */}
-      <div className="flex items-center justify-between">
+    <div className="glass-card p-2.5 sm:p-3 flex flex-col gap-2.5">
+      {/* Top Controls Bar (Responsive wrap on phones) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Left: Playback buttons & Frame Step */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Frame Step Back */}
           <button
             onClick={() => onStepFrame('prev')}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-all"
+            className="p-2 sm:p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-all"
             title="Fotograma Anterior (Flecha Izq)"
           >
             <SkipBack className="w-4 h-4" />
@@ -83,7 +93,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           {/* Frame Step Forward */}
           <button
             onClick={() => onStepFrame('next')}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-all"
+            className="p-2 sm:p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-all"
             title="Fotograma Siguiente (Flecha Der)"
           >
             <SkipForward className="w-4 h-4" />
@@ -92,7 +102,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           {/* Restart */}
           <button
             onClick={() => onSeek(0)}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-all ml-1"
+            className="p-2 sm:p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-all"
             title="Reiniciar vídeo (Inicio)"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -100,20 +110,20 @@ export const Timeline: React.FC<TimelineProps> = ({
         </div>
 
         {/* Center: Timecode Counter */}
-        <div className="flex items-center gap-2 bg-slate-950/80 px-3.5 py-1.5 rounded-xl border border-slate-800 font-mono text-sm tracking-wider">
+        <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-950/80 px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-slate-800 font-mono text-xs sm:text-sm tracking-wider">
           <span className="text-emerald-400 font-bold">{formatTime(currentTime)}</span>
           <span className="text-slate-600">/</span>
           <span className="text-slate-400">{formatTime(duration)}</span>
         </div>
 
         {/* Right: Playback Speed Selector */}
-        <div className="flex items-center gap-1.5 bg-slate-950/60 px-2 py-1 rounded-xl border border-slate-800 text-sm">
-          <Gauge className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="flex items-center gap-1 bg-slate-950/60 px-2 py-1 rounded-xl border border-slate-800 text-xs sm:text-sm overflow-x-auto max-w-full scrollbar-none">
+          <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           {[0.25, 0.5, 1.0, 1.5, 2.0].map((rate) => (
             <button
               key={rate}
               onClick={() => onChangePlaybackRate(rate)}
-              className={`px-1.5 py-0.5 rounded font-mono text-xs font-semibold transition-all ${
+              className={`px-1.5 py-0.5 rounded font-mono text-[11px] sm:text-xs font-semibold transition-all shrink-0 ${
                 playbackRate === rate
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-slate-200'
@@ -125,18 +135,20 @@ export const Timeline: React.FC<TimelineProps> = ({
         </div>
       </div>
 
-      {/* Main Interactive Progress Bar with AI Event Markers */}
+      {/* Main Interactive Progress Bar with AI Event Markers (Touch Friendly) */}
       <div className="relative pt-2 pb-1">
         <div
           ref={progressBarRef}
           onClick={handleProgressBarClick}
+          onTouchStart={handleProgressBarTouch}
+          onTouchMove={handleProgressBarTouch}
           role="slider"
           tabIndex={0}
           aria-label="Línea de tiempo del vídeo"
           aria-valuemin={0}
           aria-valuemax={duration}
           aria-valuenow={currentTime}
-          className="relative h-6 bg-slate-950 rounded-xl cursor-pointer border border-slate-800/80 flex items-center group overflow-hidden"
+          className="relative h-8 sm:h-6 bg-slate-950 rounded-xl cursor-pointer border border-slate-800/80 flex items-center group overflow-hidden touch-none"
         >
           {/* Progress Bar Fill */}
           <div
@@ -147,46 +159,54 @@ export const Timeline: React.FC<TimelineProps> = ({
           </div>
 
           {/* AI Event Markers */}
-          {events.map((evt) => {
-            const leftPercent = (evt.timestamp / duration) * 100;
-            let markerColor = '#3B82F6'; // Default Blue
-            if (evt.type === 'GOAL') markerColor = '#10B981'; // Green
-            if (evt.type === 'FOUL') markerColor = '#EF4444'; // Red
-            if (evt.type === 'YELLOW_CARD') markerColor = '#EAB308'; // Yellow
-            if (evt.type === 'SHOT_ON_TARGET') markerColor = '#00F5D4'; // Cyan
-            if (evt.type === 'INTERCEPTION') markerColor = '#A855F7'; // Purple
+          {events
+            .filter((e) => e.feedbackStatus !== 'rejected')
+            .map((evt) => {
+              const leftPercent = Math.max(0, Math.min(100, (evt.timestamp / (duration || 1)) * 100));
+              let markerColor = '#3B82F6';
+              if (evt.type === 'GOAL' || evt.type === 'GOOD_CROSS' || evt.type === 'GOOD_THROUGH_BALL') markerColor = '#10B981';
+              if (evt.type === 'FOUL' || evt.type === 'TURNOVER_LOST' || evt.type === 'BAD_CROSS') markerColor = '#EF4444';
+              if (evt.type === 'BAD_PASS') markerColor = '#F97316';
+              if (evt.type === 'YELLOW_CARD' || evt.type === 'BAD_HEADER') markerColor = '#EAB308';
+              if (evt.type === 'SHOT_ON_TARGET' || evt.type === 'LONG_PASS') markerColor = '#38BDF8';
+              if (evt.type === 'INTERCEPTION') markerColor = '#A855F7';
 
-            return (
-              <div
-                key={evt.id}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectEvent(evt);
-                  onSeek(evt.clipStart);
-                }}
-                onMouseEnter={() => setHoverEvent(evt)}
-                onMouseLeave={() => setHoverEvent(null)}
-                className="absolute top-0 bottom-0 w-2.5 -translate-x-1/2 flex items-center justify-center cursor-pointer group/marker z-10"
-                style={{ left: `${leftPercent}%` }}
-              >
+              return (
                 <div
-                  className="w-1.5 h-4 rounded-full transition-transform group-hover/marker:scale-150 shadow-sm"
-                  style={{ backgroundColor: markerColor }}
-                />
-              </div>
-            );
-          })}
+                  key={evt.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectEvent(evt);
+                    onSeek(evt.clipStart);
+                  }}
+                  onMouseEnter={() => setHoverEvent(evt)}
+                  onMouseLeave={() => setHoverEvent(null)}
+                  className="absolute top-0 bottom-0 w-2.5 -translate-x-1/2 flex items-center justify-center cursor-pointer group/marker z-10"
+                  style={{ left: `${leftPercent}%` }}
+                >
+                  <div
+                    className="w-1.5 h-4 rounded-full transition-transform group-hover/marker:scale-150 shadow-sm"
+                    style={{ backgroundColor: markerColor }}
+                  />
+                </div>
+              );
+            })}
         </div>
 
         {/* Tooltip on Hover of an Event Marker */}
         {hoverEvent && (
           <div
-            className="absolute -top-12 z-20 -translate-x-1/2 bg-slate-950 text-slate-100 text-sm px-2.5 py-1.5 rounded-lg border border-slate-700 shadow-xl pointer-events-none whitespace-nowrap flex items-center gap-1.5"
-            style={{ left: `${(hoverEvent.timestamp / duration) * 100}%` }}
+            className="absolute -top-12 z-20 -translate-x-1/2 bg-slate-950 text-slate-100 text-xs px-2.5 py-1.5 rounded-lg border border-slate-700 shadow-xl pointer-events-none whitespace-nowrap flex items-center gap-1.5"
+            style={{ left: `${Math.max(12, Math.min(88, (hoverEvent.timestamp / (duration || 1)) * 100))}%` }}
           >
             <Sparkles className="w-3 h-3 text-emerald-400" />
             <span className="font-bold">{hoverEvent.title}</span>
-            <span className="text-xs text-slate-400 font-mono">
+            {hoverEvent.zone && (
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-amber-300">
+                {hoverEvent.zone.replace('_', ' ')}
+              </span>
+            )}
+            <span className="text-[11px] text-slate-400 font-mono">
               ({formatTime(hoverEvent.timestamp)})
             </span>
           </div>
@@ -194,27 +214,27 @@ export const Timeline: React.FC<TimelineProps> = ({
       </div>
 
       {/* Legend */}
-      <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 px-1">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" /> Gol
+            <span className="w-2 h-2 rounded-full bg-orange-500" /> Mal Pase
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-rose-500" /> Falta
+            <span className="w-2 h-2 rounded-full bg-rose-500" /> Pérdida / Mal Centro
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-cyan-400" /> Tiro a Puerta
+            <span className="w-2 h-2 rounded-full bg-yellow-400" /> Mal Cabeceo
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-yellow-400" /> Tarjeta
+            <span className="w-2 h-2 rounded-full bg-sky-400" /> Pase Largo
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-purple-400" /> Recuperación
+            <span className="w-2 h-2 rounded-full bg-emerald-400" /> Habilitación / Buen Centro / Gol
           </span>
         </div>
         <div className="flex items-center gap-1 text-emerald-400 font-semibold">
           <Sparkles className="w-3 h-3" />
-          <span>{events.length} Eventos Detectados con IA</span>
+          <span>{events.filter((e) => e.feedbackStatus !== 'rejected').length} Eventos IA</span>
         </div>
       </div>
     </div>

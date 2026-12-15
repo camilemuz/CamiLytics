@@ -12,7 +12,9 @@ import {
   Trash2, 
   Camera, 
   Eye, 
-  EyeOff 
+  EyeOff,
+  BookmarkCheck,
+  Keyboard
 } from 'lucide-react';
 import { TelestratorTool } from '../../types/telestrator';
 
@@ -30,6 +32,13 @@ interface TelestratorToolbarProps {
   setShowAIBoxes: (show: boolean) => void;
   showSpeedTags: boolean;
   setShowSpeedTags: (show: boolean) => void;
+  showZones?: boolean;
+  setShowZones?: (show: boolean) => void;
+  drawingsCount?: number;
+  activeClipTitle?: string | null;
+  onAnchorDrawingsToClip?: () => void;
+  anchoredToast?: string | null;
+  onOpenShortcuts?: () => void;
 }
 
 const COLOR_PALETTE = [
@@ -53,12 +62,19 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
   showAIBoxes,
   setShowAIBoxes,
   showSpeedTags,
-  setShowSpeedTags
+  setShowSpeedTags,
+  showZones = true,
+  setShowZones,
+  drawingsCount = 0,
+  activeClipTitle = null,
+  onAnchorDrawingsToClip,
+  anchoredToast = null,
+  onOpenShortcuts,
 }) => {
   return (
-    <div className="glass-card p-2.5 flex flex-wrap items-center justify-between gap-3">
-      {/* Left: Drawing Tools */}
-      <div className="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+    <div className="glass-card p-2 sm:p-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+      {/* Left: Drawing Tools (scrollable on mobile phones) */}
+      <div className="flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-slate-800 overflow-x-auto max-w-full scrollbar-none">
         <button
           onClick={() => setCurrentTool('cursor')}
           className={`p-2 rounded-lg transition-all ${
@@ -195,7 +211,21 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
       </div>
 
       {/* Right: AI Layer Toggles & Actions */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 flex-wrap">
+        {setShowZones && (
+          <button
+            onClick={() => setShowZones(!showZones)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-semibold border transition-all ${
+              showZones
+                ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                : 'bg-slate-800/60 text-slate-400 border-slate-700 hover:text-slate-200'
+            }`}
+            title="Mostrar/Ocultar Zonas 1 (Inicial), 2 (Creación) y 3 (Finalización)"
+          >
+            <span>Zonas 1-2-3</span>
+          </button>
+        )}
+
         {/* AI Layer Toggle */}
         <button
           onClick={() => setShowAIBoxes(!showAIBoxes)}
@@ -207,7 +237,7 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
           title="Mostrar/Ocultar Cajas de Tracking IA"
         >
           {showAIBoxes ? <Eye className="w-3.5 h-3.5 text-cyan-400" /> : <EyeOff className="w-3.5 h-3.5" />}
-          <span>IA Bounding Boxes</span>
+          <span>IA Boxes</span>
         </button>
 
         <button
@@ -239,15 +269,50 @@ export const TelestratorToolbar: React.FC<TelestratorToolbarProps> = ({
           <Trash2 className="w-4 h-4" />
         </button>
 
+        {/* Anclar Dibujos al Clip Activo (Pausa táctica 3s) */}
+        {onAnchorDrawingsToClip && (
+          <button
+            onClick={onAnchorDrawingsToClip}
+            disabled={drawingsCount === 0}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold border transition-all ${
+              drawingsCount > 0
+                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-400 shadow-md shadow-amber-500/20'
+                : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+            }`}
+            title={
+              activeClipTitle
+                ? `Guardar ${drawingsCount} trazo(s) anclados al clip "${activeClipTitle}" con congelado de 3s`
+                : 'Dibuja sobre el vídeo y ancla el trazo al clip activo o crea un clip táctico'
+            }
+          >
+            <BookmarkCheck className="w-3.5 h-3.5" />
+            <span>
+              {anchoredToast
+                ? anchoredToast
+                : `Anclar al Clip${drawingsCount > 0 ? ` (${drawingsCount})` : ''}`}
+            </span>
+          </button>
+        )}
+
         {/* Capture Frame */}
         <button
           onClick={onSnapshot}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700 text-sm font-semibold transition-all"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700 text-xs font-semibold transition-all"
           title="Guardar imagen del fotograma con dibujos"
         >
           <Camera className="w-3.5 h-3.5" />
-          <span>Captura HD</span>
+          <span className="hidden sm:inline">Captura HD</span>
         </button>
+
+        {onOpenShortcuts && (
+          <button
+            onClick={onOpenShortcuts}
+            className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-cyan-300 border border-slate-700 transition-all"
+            title="Atajos de Teclado Pro (?)"
+          >
+            <Keyboard className="w-4 h-4" />
+          </button>
+        )}
       </div>
     </div>
   );

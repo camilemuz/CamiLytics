@@ -1,0 +1,397 @@
+import React, { useState } from 'react';
+import {
+  Sparkles,
+  Radio,
+  ScanSearch,
+  Square,
+  ArrowLeftRight,
+  GraduationCap,
+  UploadCloud,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  PlusCircle,
+  Compass,
+  Circle,
+  Save,
+} from 'lucide-react';
+import {
+  AttackDirection,
+  CameraMode,
+  CameraViewportEstimate,
+  PitchZone,
+  PITCH_ZONES_CATALOG,
+  TACTICAL_ACTIONS_CATALOG,
+  TacticalActionType,
+} from '../../types/events';
+import { MediaSourceMode } from '../VideoPlayer/VideoPlayer';
+
+interface AiVisionControlBarProps {
+  mediaMode: MediaSourceMode;
+  cameraMode: CameraMode;
+  onToggleCameraMode: () => void;
+  cameraViewport?: CameraViewportEstimate | null;
+  attackDirection: AttackDirection;
+  onToggleAttackDirection: () => void;
+  isAnalyzingWindow: boolean;
+  isScanningVideo: boolean;
+  scanProgress: { current: number; total: number } | null;
+  isLiveAutoActive: boolean;
+  liveIntervalSeconds: number;
+  activeZone: PitchZone | null;
+  lastZoneReasoning: string;
+  aiError: string | null;
+  trainingCount: number;
+  onAnalyzeCurrentWindow: () => void;
+  onStartFullVideoScan: () => void;
+  onStopFullVideoScan: () => void;
+  onToggleLiveAuto: () => void;
+  onOpenUploader: () => void;
+  onOpenTrainerTab: () => void;
+  onQuickTeachExample: (action: TacticalActionType, zone: PitchZone, note?: string) => void;
+  // Grabación en vivo estilo Veo y guardado en Biblioteca
+  isRecordingLive?: boolean;
+  recordingSeconds?: number;
+  onStartRecording?: () => void;
+  onStopAndSaveRecording?: () => void;
+  onSaveCurrentMatch?: () => void;
+  saveStatusMessage?: string | null;
+}
+
+export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
+  mediaMode,
+  cameraMode,
+  onToggleCameraMode,
+  cameraViewport = null,
+  attackDirection,
+  onToggleAttackDirection,
+  isAnalyzingWindow,
+  isScanningVideo,
+  scanProgress,
+  isLiveAutoActive,
+  liveIntervalSeconds,
+  activeZone,
+  lastZoneReasoning,
+  aiError,
+  trainingCount,
+  onAnalyzeCurrentWindow,
+  onStartFullVideoScan,
+  onStopFullVideoScan,
+  onToggleLiveAuto,
+  onOpenUploader,
+  onOpenTrainerTab,
+  onQuickTeachExample,
+  isRecordingLive = false,
+  recordingSeconds = 0,
+  onStartRecording,
+  onStopAndSaveRecording,
+  onSaveCurrentMatch,
+  saveStatusMessage = null,
+}) => {
+  const [showQuickTeach, setShowQuickTeach] = useState(false);
+  const [selectedZone, setSelectedZone] = useState<PitchZone>(activeZone || 'ZONA_2');
+  const [teachNote, setTeachNote] = useState('');
+  const [teachToast, setTeachToast] = useState<string | null>(null);
+
+  const handleTeach = (actionType: TacticalActionType) => {
+    const zoneToUse = selectedZone;
+    onQuickTeachExample(actionType, zoneToUse, teachNote.trim() || undefined);
+    const label = TACTICAL_ACTIONS_CATALOG.find((a) => a.type === actionType)?.label || actionType;
+    setTeachNote('');
+    setTeachToast(`Aprendido: ${label} en ${PITCH_ZONES_CATALOG[zoneToUse].shortLabel}`);
+    setTimeout(() => setTeachToast(null), 3000);
+  };
+
+  return (
+    <div className="glass-card p-3 flex flex-col gap-2.5 border border-emerald-500/20">
+      {/* Row 1: Main AI Vision Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Fuente de Vídeo / En Vivo */}
+          <button
+            onClick={onOpenUploader}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold border border-slate-700 transition-all"
+          >
+            <UploadCloud className="w-3.5 h-3.5 text-emerald-400" />
+            <span>
+              {mediaMode === 'live'
+                ? 'Cambiar Cámara / Stream'
+                : mediaMode === 'video'
+                ? 'Cambiar Vídeo'
+                : 'Cargar Vídeo o En Vivo'}
+            </span>
+          </button>
+
+          {/* Analizar Escena Actual (5s) */}
+          <button
+            onClick={onAnalyzeCurrentWindow}
+            disabled={isAnalyzingWindow || isScanningVideo}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold shadow-md shadow-emerald-500/20 transition-all"
+          >
+            {isAnalyzingWindow ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {isAnalyzingWindow
+                ? 'Reconociendo jugada...'
+                : mediaMode === 'live'
+                ? 'Analizar Ahora (En Vivo)'
+                : 'Analizar Escena IA (5s)'}
+            </span>
+          </button>
+
+          {/* Escanear Vídeo Completo (solo en modo vídeo real) */}
+          {mediaMode === 'video' && (
+            !isScanningVideo ? (
+              <button
+                onClick={onStartFullVideoScan}
+                disabled={isAnalyzingWindow}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold transition-all disabled:opacity-50"
+              >
+                <ScanSearch className="w-3.5 h-3.5" />
+                <span>Escanear Vídeo Completo</span>
+              </button>
+            ) : (
+              <button
+                onClick={onStopFullVideoScan}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold transition-all"
+              >
+                <Square className="w-3 h-3 fill-current" />
+                <span>
+                  Detener Escaneo ({scanProgress ? `${scanProgress.current}/${scanProgress.total}` : '...'})
+                </span>
+              </button>
+            )
+          )}
+
+          {/* Auto-Reconocimiento En Vivo + Grabación Estilo Veo (solo en modo live) */}
+          {mediaMode === 'live' && (
+            <>
+              <button
+                onClick={onToggleLiveAuto}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                  isLiveAutoActive
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
+                }`}
+              >
+                <Radio className={`w-3.5 h-3.5 ${isLiveAutoActive ? 'text-emerald-400 animate-pulse' : ''}`} />
+                <span>
+                  {isLiveAutoActive
+                    ? `IA En Vivo (${liveIntervalSeconds}s)`
+                    : `Activar IA (${liveIntervalSeconds}s)`}
+                </span>
+              </button>
+
+              {isRecordingLive ? (
+                <button
+                  onClick={onStopAndSaveRecording}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold shadow-lg shadow-rose-500/25 transition-all"
+                  title="Detener grabación y guardar vídeo completo + clips IA en tu Biblioteca"
+                >
+                  <Circle className="w-3 h-3 fill-white animate-pulse" />
+                  <span>
+                    REC {Math.floor(recordingSeconds / 60).toString().padStart(2, '0')}:
+                    {(recordingSeconds % 60).toString().padStart(2, '0')} · Detener y Guardar
+                  </span>
+                </button>
+              ) : (
+                onStartRecording && (
+                  <button
+                    onClick={onStartRecording}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 text-xs font-bold transition-all"
+                  >
+                    <Circle className="w-3 h-3 fill-rose-500" />
+                    <span>Grabar Partido</span>
+                  </button>
+                )
+              )}
+            </>
+          )}
+
+          {/* Guardar vídeo subido + análisis en Biblioteca (modo vídeo real) */}
+          {mediaMode === 'video' && onSaveCurrentMatch && (
+            <button
+              onClick={onSaveCurrentMatch}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-all"
+              title="Guardar este partido (vídeo + clips IA) en tu Biblioteca local"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Guardar en Biblioteca</span>
+            </button>
+          )}
+        </div>
+
+        {/* Right: Modo Cámara + Dirección de Ataque + Enseñar a la IA */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={onToggleCameraMode}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+              cameraMode === 'moving'
+                ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
+                : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+            }`}
+            title="Cámara Móvil detecta zonas leyendo líneas/áreas/porterías + continuidad temporal; Cámara Fija divide la pantalla en 3 tercios"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span>
+              {cameraMode === 'moving' ? 'Cámara: Móvil (Paneo)' : 'Cámara: Fija (Completa)'}
+            </span>
+          </button>
+
+          <button
+            onClick={onToggleAttackDirection}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-semibold border border-slate-700 transition-all"
+            title="Invertir sentido de ataque para Zona 1 (Inicial), Zona 2 (Creación) y Zona 3 (Finalización)"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5 text-amber-400" />
+            <span>
+              {attackDirection === 'left-to-right' ? 'Z1 Izq → Z3 Der' : 'Z1 Der → Z3 Izq'}
+            </span>
+          </button>
+
+          <button
+            onClick={() => {
+              if (activeZone) setSelectedZone(activeZone);
+              setShowQuickTeach((prev) => !prev);
+            }}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+              showQuickTeach
+                ? 'bg-amber-500 text-slate-950 border-amber-400'
+                : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30'
+            }`}
+          >
+            <PlusCircle className="w-3.5 h-3.5" />
+            <span>Enseñar Jugada</span>
+          </button>
+
+          <button
+            onClick={onOpenTrainerTab}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-emerald-400 text-xs font-bold border border-emerald-500/30 transition-all"
+            title="Abrir Laboratorio de Entrenamiento IA"
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            <span>Memoria IA ({trainingCount})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Progress bar when scanning full video */}
+      {isScanningVideo && scanProgress && (
+        <div className="flex items-center gap-3 bg-slate-950/70 px-3 py-2 rounded-xl border border-slate-800">
+          <Loader2 className="w-4 h-4 text-cyan-400 animate-spin shrink-0" />
+          <div className="flex-1">
+            <div className="flex justify-between text-[11px] font-semibold text-slate-300 mb-1">
+              <span>Escaneando ventanas de vídeo con IA (7 acciones + Zonas 1, 2 y 3)...</span>
+              <span className="font-mono text-cyan-400">
+                {Math.round((scanProgress.current / Math.max(1, scanProgress.total)) * 100)}%
+              </span>
+            </div>
+            <div className="h-1.5 bg-slate-900 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
+                style={{
+                  width: `${Math.round((scanProgress.current / Math.max(1, scanProgress.total)) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Last Zone Reasoning / Error / Teach Toast */}
+      {aiError && (
+        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 px-3 py-2 rounded-xl text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{aiError}</span>
+        </div>
+      )}
+
+      {teachToast && (
+        <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{teachToast} — Guardado en la memoria de aprendizaje de la IA.</span>
+        </div>
+      )}
+
+      {saveStatusMessage && (
+        <div className="bg-cyan-500/15 border border-cyan-500/30 text-cyan-200 px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
+          <span>{saveStatusMessage}</span>
+        </div>
+      )}
+
+      {lastZoneReasoning && !aiError && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 px-3 py-1.5 rounded-xl border border-slate-800/80 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            {activeZone && (
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded border shrink-0 ${PITCH_ZONES_CATALOG[activeZone].bgClass}`}
+              >
+                {PITCH_ZONES_CATALOG[activeZone].label}
+              </span>
+            )}
+            {cameraViewport && cameraMode === 'moving' && (
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 shrink-0">
+                Ref: {cameraViewport.detectedLandmark}
+              </span>
+            )}
+            <span className="text-slate-300 truncate">{lastZoneReasoning}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Teach Drawer: Etiquetar fotograma actual en 1 clic */}
+      {showQuickTeach && (
+        <div className="bg-slate-950/85 border border-amber-500/30 rounded-xl p-3 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+              <GraduationCap className="w-4 h-4" />
+              Etiquetado Rápido — Captura este instante para enseñarle a la IA:
+            </span>
+            <div className="flex items-center gap-1">
+              {(['ZONA_1', 'ZONA_2', 'ZONA_3'] as PitchZone[]).map((z) => {
+                const meta = PITCH_ZONES_CATALOG[z];
+                return (
+                  <button
+                    key={z}
+                    onClick={() => setSelectedZone(z)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                      selectedZone === z
+                        ? meta.bgClass
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {meta.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <input
+            type="text"
+            value={teachNote}
+            onChange={(e) => setTeachNote(e.target.value)}
+            placeholder="Nota táctica opcional (ej: 'Pase atrás muy corto que regala contraataque')..."
+            className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+          />
+
+          <div className="flex flex-wrap gap-1.5">
+            {TACTICAL_ACTIONS_CATALOG.map((action) => (
+              <button
+                key={action.type}
+                onClick={() => handleTeach(action.type)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all hover:scale-[1.02] ${action.badgeClass}`}
+              >
+                + {action.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "CamiLytics AI",
+  "description": "Plataforma profesional de videoanálisis táctico con inteligencia artificial, tracking automático de 22 jugadores, reconocimiento entrenable de acciones por zonas (Zona 1, 2 y 3) en video y en vivo.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

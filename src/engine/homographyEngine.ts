@@ -62,6 +62,22 @@ export class HomographyEngine {
   }
 
   /**
+   * Determina la Zona Táctica (Zona 1 Inicial, Zona 2 Creación, Zona 3 Finalización)
+   * respetando la dirección de ataque del equipo local.
+   */
+  public static getPitchZone(
+    xMeters: number,
+    attackDirection: 'left-to-right' | 'right-to-left' = 'left-to-right'
+  ): 'ZONA_1' | 'ZONA_2' | 'ZONA_3' {
+    const clampedX = Math.max(0, Math.min(this.PITCH_LENGTH_METERS, xMeters));
+    const effectiveX =
+      attackDirection === 'left-to-right' ? clampedX : this.PITCH_LENGTH_METERS - clampedX;
+    if (effectiveX < 35) return 'ZONA_1';
+    if (effectiveX < 70) return 'ZONA_2';
+    return 'ZONA_3';
+  }
+
+  /**
    * Determina si una posición está dentro del área penal (Área grande 16.5m).
    */
   public static isInPenaltyBox(pos: PitchPosition, targetGoal: 'left' | 'right'): boolean {

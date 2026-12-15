@@ -27,13 +27,22 @@ export interface SyncQueueItem {
   retries: number;
 }
 
+export interface VideoBlobRecord {
+  matchId: string;
+  blob: Blob;
+  mimeType: string;
+  sizeBytes: number;
+  fileName: string;
+  createdAt: string;
+}
+
 /**
  * Base de Datos Local Híbrida (Offline-First) utilizando IndexedDB nativo del navegador.
- * Permite trabajar al 100% en el campo de fútbol sin internet y sincronizar con la nube cuando haya conexión.
+ * Permite grabar y guardar partidos completos (vídeo + eventos IA + zonas) sin internet y reabrirlos en cualquier momento.
  */
 class OfflineDatabase {
   private dbName = 'CamiLyticsOfflineDB';
-  private dbVersion = 1;
+  private dbVersion = 2;
   private db: IDBDatabase | null = null;
 
   public async init(): Promise<void> {
@@ -62,6 +71,11 @@ class OfflineDatabase {
         if (!db.objectStoreNames.contains('sync_queue')) {
           db.createObjectStore('sync_queue', { keyPath: 'id' });
         }
+
+        // Tabla de Vídeos de Partidos Grabados/Subidos (Estilo Veo local)
+        if (!db.objectStoreNames.contains('video_blobs')) {
+          db.createObjectStore('video_blobs', { keyPath: 'matchId' });
+        }
       };
 
       request.onsuccess = (event) => {
@@ -80,6 +94,8 @@ class OfflineDatabase {
 
     const record: MatchRecord = {
       ...match,
+      // No almacenar frames pesados del demo si es un vídeo real
+      frames: match.frames.length > 0 && match.id === 'demo-match-01' ? [] : match.frames,
       clubId,
       synced: false,
       offlineCreated: true,
@@ -93,7 +109,6 @@ class OfflineDatabase {
 
       matchStore.put(record);
 
-      // Añadir a la cola de sincronización con la nube
       const queueItem: SyncQueueItem = {
         id: `sync-match-${record.id}-${Date.now()}`,
         entityType: 'match',
@@ -104,6 +119,78 @@ class OfflineDatabase {
       };
       queueStore.put(queueItem);
 
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  public async saveMatchWithVideo(
+    match: MatchMetadata,
+    videoBlob: Blob | null,
+    fileName = 'partido.webm'
+  ): Promise<void> {
+    if (!this.db) await this.init();
+    await this.saveMatch({ ...match, frames: [], videoUrl: '' });
+
+    if (!videoBlob) return;
+
+    const blobRecord: VideoBlobRecord = {
+      matchId: match.id,
+      blob: videoBlob,
+      mimeType: videoBlob.type || 'video/webm',
+      sizeBytes: videoBlob.size,
+      fileName,
+      createdAt: new Date().toISOString(),
+    };
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction('video_blobs', 'readwrite');
+      tx.objectStore('video_blobs').put(blobRecord);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  public async getVideoBlob(matchId: string): Promise<VideoBlobRecord | null> {
+    if (!this.db) await this.init();
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction('video_blobs', 'readonly');
+      const request = tx.objectStore('video_blobs').get(matchId);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  public async getAllVideoBlobMetas(): Promise<Record<string, { sizeBytes: number; fileName: string; mimeType: string }>> {
+    if (!this.db) await this.init();
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction('video_blobs', 'readonly');
+      const request = tx.objectStore('video_blobs').getAll();
+      request.onsuccess = () => {
+        const list = (request.result || []) as VideoBlobRecord[];
+        const map: Record<string, { sizeBytes: number; fileName: string; mimeType: string }> = {};
+        for (const item of list) {
+          map[item.matchId] = {
+            sizeBytes: item.sizeBytes,
+            fileName: item.fileName,
+            mimeType: item.mimeType,
+          };
+        }
+        resolve(map);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  public async deleteMatch(matchId: string): Promise<void> {
+    if (!this.db) await this.init();
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction(['matches', 'video_blobs'], 'readwrite');
+      tx.objectStore('matches').delete(matchId);
+      tx.objectStore('video_blobs').delete(matchId);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
