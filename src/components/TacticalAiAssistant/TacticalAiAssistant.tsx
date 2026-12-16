@@ -18,6 +18,7 @@ interface TacticalAiAssistantProps {
   currentTime?: number;
   getFrameSnapshot?: () => { imageBase64: string; timestamp: number } | undefined;
   compact?: boolean;
+  viewMode?: 'coach' | 'player';
 }
 
 function renderInlineFormatting(text: string): React.ReactNode[] {
@@ -89,6 +90,7 @@ export const TacticalAiAssistant: React.FC<TacticalAiAssistantProps> = ({
   currentTime = 0,
   getFrameSnapshot,
   compact = false,
+  viewMode = 'coach',
 }) => {
   const validEvents = match.events.filter((e) => e.feedbackStatus !== 'rejected');
 
@@ -135,6 +137,7 @@ export const TacticalAiAssistant: React.FC<TacticalAiAssistantProps> = ({
         body: JSON.stringify({
           message: trimmed,
           history: messages.slice(-6),
+          viewMode,
           frameBase64: frame?.imageBase64,
           matchSummary: {
             title: match.title,

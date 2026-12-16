@@ -1926,6 +1926,7 @@ export const App: React.FC = () => {
                     match={match}
                     trainingProfile={trainingProfile}
                     currentTime={currentTime}
+                    viewMode={viewMode}
                     compact
                     getFrameSnapshot={() => {
                       const vid = videoElementRef.current;
@@ -2120,6 +2121,7 @@ export const App: React.FC = () => {
             match={match}
             trainingProfile={trainingProfile}
             currentTime={currentTime}
+            viewMode={viewMode}
             getFrameSnapshot={() => lastSnapshotRef.current}
           />
         )}
@@ -2286,6 +2288,30 @@ export const App: React.FC = () => {
           });
         }}
       />
+
+      {/* Footer de Marca & Desarrollo Camilnet */}
+      <footer className="mt-auto border-t border-white/10 bg-[#0B0F17]/90 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+        <div className="flex items-center gap-2">
+          <img
+            src="/camilytics-logo.jpg"
+            alt="CamiLytics"
+            className="w-5 h-5 rounded object-cover"
+          />
+          <span className="font-semibold text-zinc-200">CamiLytics AI</span>
+          <span className="text-zinc-600">·</span>
+          <span>Videoanálisis Táctico Deportivo</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span>Desarrollado por</span>
+          <span className="inline-flex items-center bg-white/95 px-2 py-0.5 rounded-md shadow-xs">
+            <img
+              src="/camilnet-logo.png"
+              alt="Camilnet — Software Developer"
+              className="h-5 w-auto object-contain"
+            />
+          </span>
+        </div>
+      </footer>
     </div>
   );
 };

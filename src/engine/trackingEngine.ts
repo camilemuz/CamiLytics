@@ -128,31 +128,50 @@ export class TrackingEngine {
       if (options.homeColor && player.team === 'home') teamColor = options.homeColor;
       if (options.awayColor && player.team === 'away') teamColor = options.awayColor;
 
-      // Si está seleccionado, resaltar con aura brillante
-      if (isSelected) {
-        ctx.strokeStyle = '#00F5D4';
-        ctx.lineWidth = 3.5;
-        ctx.shadowColor = '#00F5D4';
-        ctx.shadowBlur = 14;
-        ctx.strokeRect(px - 3, py - 3, pw + 6, ph + 6);
-        ctx.shadowBlur = 0; // Reset shadow
-      } else if (options.showBoxes) {
-        // Caja delimitadora profesional con esquinas redondeadas o corchetes
-        ctx.strokeStyle = teamColor;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(px, py, pw, ph);
-      }
-
-      // Base elíptica en los pies del jugador (estilo FIFA / Veo Analytics)
       const feetX = px + pw / 2;
       const feetY = py + ph;
-      ctx.beginPath();
-      ctx.ellipse(feetX, feetY, pw * 0.45, 5, 0, 0, Math.PI * 2);
-      ctx.fillStyle = isSelected ? 'rgba(0, 245, 212, 0.4)' : `${teamColor}44`;
-      ctx.fill();
-      ctx.strokeStyle = isSelected ? '#00F5D4' : teamColor;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+
+      // Spotlight + doble aro brillante SOLO en el jugador seleccionado
+      if (isSelected) {
+        const beam = ctx.createLinearGradient(feetX, py - ph * 0.25, feetX, feetY);
+        beam.addColorStop(0, 'rgba(0, 229, 209, 0)');
+        beam.addColorStop(1, 'rgba(0, 229, 209, 0.24)');
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(feetX - pw * 0.28, py - ph * 0.2);
+        ctx.lineTo(feetX + pw * 0.28, py - ph * 0.2);
+        ctx.lineTo(feetX + pw * 0.55, feetY);
+        ctx.lineTo(feetX - pw * 0.55, feetY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.save();
+        ctx.shadowColor = '#00E5D1';
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.ellipse(feetX, feetY, pw * 0.56, 7, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = '#00E5D1';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.ellipse(feetX, feetY, pw * 0.42, 5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0, 229, 209, 0.38)';
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      } else if (options.showBoxes) {
+        // Aro discreto al ras del césped debajo de cada jugador (sin cajas rectangulares)
+        ctx.beginPath();
+        ctx.ellipse(feetX, feetY, pw * 0.42, 4.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = `${teamColor}33`;
+        ctx.fill();
+        ctx.strokeStyle = teamColor;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
 
       // Chip con Dorsal y Nombre arriba del jugador
       if (options.showNames || isSelected) {
