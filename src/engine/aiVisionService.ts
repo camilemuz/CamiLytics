@@ -1,4 +1,5 @@
 import {
+  AttackDirection,
   CameraViewportEstimate,
   MatchEvent,
   MatchEventType,
@@ -27,6 +28,8 @@ export interface SequenceAnalysisResult {
   ballPitchX: number;
   ballPitchY: number;
   cameraViewport: CameraViewportEstimate;
+  detectedAttackDirection?: AttackDirection;
+  halftimeSideSwitch?: boolean;
   events: MatchEvent[];
 }
 
@@ -238,6 +241,8 @@ export async function analyzeFrameSequenceWithAI(params: {
     zoneReasoning: string;
     ballPitchX: number;
     ballPitchY: number;
+    detectedAttackDirection?: AttackDirection;
+    halftimeSideSwitch?: boolean;
     detections: RawDetection[];
   };
 
@@ -297,6 +302,8 @@ export async function analyzeFrameSequenceWithAI(params: {
     ballPitchX: Math.max(0, Math.min(105, Number(data.ballPitchX) || 52.5)),
     ballPitchY: Math.max(0, Math.min(68, Number(data.ballPitchY) || 34)),
     cameraViewport,
+    detectedAttackDirection: data.detectedAttackDirection,
+    halftimeSideSwitch: Boolean(data.halftimeSideSwitch),
     events,
   };
 }

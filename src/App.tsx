@@ -519,13 +519,39 @@ export const App: React.FC = () => {
         lastTimestamp: latestFrameTs,
       };
 
+      const autoSwitch =
+        result.halftimeSideSwitch &&
+        result.detectedAttackDirection &&
+        result.detectedAttackDirection !== trainingProfile.attackDirection;
+
       updateTrainingProfile((prev) => ({
         ...prev,
         totalAnalyzedWindows: prev.totalAnalyzedWindows + 1,
+        ...(autoSwitch && result.detectedAttackDirection
+          ? { attackDirection: result.detectedAttackDirection }
+          : {}),
       }));
+
+      if (autoSwitch && result.detectedAttackDirection) {
+        setSaveStatusMessage(
+          `🔄 Cambio de lado detectado automáticamente (2º Tiempo): tu equipo ahora ataca ${
+            result.detectedAttackDirection === 'left-to-right' ? 'hacia la Derecha →' : '← hacia la Izquierda'
+          }.`
+        );
+        window.setTimeout(() => setSaveStatusMessage(null), 6000);
+      }
 
       if (result.events.length > 0) {
         mergeDetectedEvents(result.events);
+        const newHomeGoals = result.events.filter((e) => e.type === 'GOAL' && e.team === 'home').length;
+        const newAwayGoals = result.events.filter((e) => e.type === 'GOAL' && e.team === 'away').length;
+        if (newHomeGoals > 0 || newAwayGoals > 0) {
+          setMatch((prev) => ({
+            ...prev,
+            homeTeam: { ...prev.homeTeam, score: prev.homeTeam.score + newHomeGoals },
+            awayTeam: { ...prev.awayTeam, score: prev.awayTeam.score + newAwayGoals },
+          }));
+        }
       }
 
       return result;

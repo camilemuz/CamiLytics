@@ -98,6 +98,11 @@ const VALID_ACTION_TYPES = [
   'GOOD_CROSS',
   'GOAL',
   'SHOT_ON_TARGET',
+  'SHOT_OFF_TARGET',
+  'INTERCEPTION',
+  'KEY_PASS',
+  'CORNER_KICK',
+  'OFFSIDE',
   'FOUL',
 ] as const;
 
@@ -218,7 +223,13 @@ ACCIONES OBJETIVO PRIORITARIAS (clasifica usando exactamente estos códigos):
 5. LONG_PASS (Pase largo): envío largo (>25m), cambio de orientación o balón en largo buscando romper líneas.
 6. GOOD_THROUGH_BALL (Buena habilitación): pase filtrado, al espacio o entre líneas que deja al compañero en ventaja clara.
 7. GOOD_CROSS (Buen centro): centro preciso al área con ventaja para el rematador.
-(También puedes reportar GOAL, SHOT_ON_TARGET o FOUL solo si ocurre de manera inequívoca en la secuencia).
+8. GOAL (¡GOL! — MÁXIMA PRIORIDAD): balón entrando a la portería / tocando la red, portero vencido tras remate, jugadores celebrando o levantando brazos, o jugadores regresando al círculo central para saque de centro. Asigna team="home" si anotó el equipo local (color ${teamContext?.homeColor || 'local'}) o team="away" si anotó el rival (gol en contra).
+9. INTERCEPTION (Recuperación de balón): robo limpio, corte de pase rival o recuperación de posesión.
+10. SHOT_ON_TARGET / SHOT_OFF_TARGET (Remates), KEY_PASS, CORNER_KICK, OFFSIDE, FOUL.
+
+DETECCIÓN AUTOMÁTICA DE CAMBIO DE LADO (2º TIEMPO):
+- Observa hacia qué portería ataca el equipo Local (home, ${homeLabel}) comparando su portero, línea defensiva y dirección de ataque.
+- Si confirmas claramente que el equipo Local ahora ataca en sentido contrario al configurado (${attackDirection}) — típico al iniciar el 2º tiempo — devuelve "halftimeSideSwitch": true y el nuevo "detectedAttackDirection" ("left-to-right" o "right-to-left"). Si sigue igual o no es concluyente, devuelve "halftimeSideSwitch": false y "detectedAttackDirection": "${attackDirection}".
 
 CRITERIOS PERSONALIZADOS DEL ENTRENADOR:
 ${defsText || 'Usa criterios profesionales estándar FIFA/UEFA.'}
@@ -335,6 +346,15 @@ POLÍTICA DE DETECCIÓN:
             zoneReasoning: {
               type: Type.STRING,
               description: 'Explicación breve (1 frase) de por qué la jugada está en esa zona.',
+            },
+            detectedAttackDirection: {
+              type: Type.STRING,
+              enum: ['left-to-right', 'right-to-left'],
+              description: 'Dirección de ataque real observada para el equipo Local (home).',
+            },
+            halftimeSideSwitch: {
+              type: Type.BOOLEAN,
+              description: 'true solo si se confirma cambio de lado respecto a la dirección configurada (ej. inicio de 2º tiempo).',
             },
             ballPitchX: {
               type: Type.NUMBER,

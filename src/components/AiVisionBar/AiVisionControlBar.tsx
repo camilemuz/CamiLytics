@@ -243,12 +243,14 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
 
           <button
             onClick={onToggleAttackDirection}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-semibold border border-slate-700 transition-all"
-            title="Invertir sentido de ataque para Zona 1 (Inicial), Zona 2 (Creación) y Zona 3 (Finalización)"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-semibold border border-amber-500/35 transition-all"
+            title="Indica en qué lado arranca tu equipo en el 1er tiempo. La IA detecta automáticamente el cambio de lado en el 2º tiempo."
           >
             <ArrowLeftRight className="w-3.5 h-3.5 text-amber-400" />
             <span>
-              {attackDirection === 'left-to-right' ? 'Z1 Izq → Z3 Der' : 'Z1 Der → Z3 Izq'}
+              {attackDirection === 'left-to-right'
+                ? 'Mi equipo: Izq → Der (Ataca →)'
+                : 'Mi equipo: Der → Izq (Ataca ←)'}
             </span>
           </button>
 
