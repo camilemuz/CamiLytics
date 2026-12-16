@@ -112,10 +112,36 @@ export const EventClips: React.FC<EventClipsProps> = ({
   ).length;
 
   const filteredEvents = visibleEvents.filter((evt) => {
-    if (filterType === 'ERRORS' && !['BAD_PASS', 'TURNOVER_LOST', 'BAD_CROSS', 'BAD_HEADER'].includes(evt.type)) {
+    if (
+      filterType === 'ERRORS' &&
+      ![
+        'BAD_PASS',
+        'TURNOVER_LOST',
+        'BAD_CROSS',
+        'BAD_HEADER',
+        'FOUL',
+        'YELLOW_CARD',
+        'RED_CARD',
+        'OFFSIDE',
+        'TACTICAL_GAP',
+        'SHOT_OFF_TARGET',
+      ].includes(evt.type)
+    ) {
       return false;
     }
-    if (filterType === 'POSITIVE' && !['LONG_PASS', 'GOOD_THROUGH_BALL', 'GOOD_CROSS'].includes(evt.type)) {
+    if (
+      filterType === 'POSITIVE' &&
+      ![
+        'LONG_PASS',
+        'GOOD_THROUGH_BALL',
+        'GOOD_CROSS',
+        'GOAL',
+        'SHOT_ON_TARGET',
+        'INTERCEPTION',
+        'KEY_PASS',
+        'CORNER_KICK',
+      ].includes(evt.type)
+    ) {
       return false;
     }
     if (filterType === 'DOUBTFUL') {

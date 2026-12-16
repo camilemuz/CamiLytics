@@ -181,10 +181,10 @@ Usa este contexto para mantener continuidad si la cámara hace zoom cerrado sin 
 
     const sensitivityNote =
       sensitivity === 'conservative'
-        ? 'Sé estricto: solo reporta acciones muy claras con confianza >= 0.72.'
+        ? 'Reporta acciones claras con confianza >= 0.65. Si hay juego activo, identifica al menos 1 acción.'
         : sensitivity === 'aggressive'
-        ? 'Sé sensible y proactivo: reporta cualquier indicio claro de acción técnica/táctica con confianza >= 0.50.'
-        : 'Balancea precisión y cobertura: reporta acciones visibles con confianza >= 0.60.';
+        ? 'Sé muy proactivo: detecta TODAS las acciones técnicas y tácticas visibles (1 a 3 detecciones por ventana) con confianza >= 0.40.'
+        : 'Sé proactivo y completo: en cada ventana con juego activo detecta de 1 a 3 acciones visibles (BAD_PASS, TURNOVER_LOST, BAD_CROSS, BAD_HEADER, LONG_PASS, GOOD_THROUGH_BALL, GOOD_CROSS, INTERCEPTION, KEY_PASS, SHOT_ON_TARGET, SHOT_OFF_TARGET, GOAL, FOUL, OFFSIDE, CORNER_KICK, TACTICAL_GAP) con confianza >= 0.45. No devuelvas detections vacío si hay jugadores moviéndose o disputando el balón.';
 
     const systemInstruction = `Eres el motor de Visión por Computador y Análisis Táctico de Fútbol de CamiLytics AI.
 Analizas secuencias reales de fotogramas de fútbol (tanto de video grabado como de cámara en vivo) para detectar con precisión acciones técnicas/tácticas específicas y la zona del campo donde ocurren.
