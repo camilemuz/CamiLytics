@@ -57,27 +57,61 @@ export class ErrorBoundary extends Component<Props, State> {
             <h1 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '1rem', color: '#EF4444' }}>
               Algo salió mal
             </h1>
-            <p style={{ marginBottom: '2rem', color: '#9CA3AF' }}>
+            <p style={{ marginBottom: '1rem', color: '#9CA3AF' }}>
               Ha ocurrido un error inesperado en CamiLytics. Por favor, intenta de nuevo.
             </p>
-            <button 
-              onClick={this.handleRetry}
-              style={{
-                backgroundColor: '#3B82F6',
-                color: 'white',
-                border: 'none',
-                padding: '0.75rem 1.5rem',
+            {this.state.error?.message && (
+              <pre style={{
+                marginBottom: '1.5rem',
+                padding: '0.75rem',
                 borderRadius: '0.5rem',
-                fontSize: '1rem',
-                fontWeight: '500',
-                cursor: 'pointer',
-                transition: 'background-color 0.2s'
-              }}
-              onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#2563EB')}
-              onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#3B82F6')}
-            >
-              Reintentar
-            </button>
+                backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                border: '1px solid rgba(239, 68, 68, 0.3)',
+                color: '#FCA5A5',
+                fontSize: '0.8rem',
+                fontFamily: 'monospace',
+                whiteSpace: 'pre-wrap',
+                textAlign: 'left',
+                wordBreak: 'break-word'
+              }}>
+                {this.state.error.message}
+              </pre>
+            )}
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button 
+                onClick={this.handleRetry}
+                style={{
+                  backgroundColor: '#3B82F6',
+                  color: 'white',
+                  border: 'none',
+                  padding: '0.75rem 1.5rem',
+                  borderRadius: '0.5rem',
+                  fontSize: '1rem',
+                  fontWeight: '500',
+                  cursor: 'pointer',
+                  transition: 'background-color 0.2s'
+                }}
+                onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#2563EB')}
+                onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#3B82F6')}
+              >
+                Reintentar
+              </button>
+              <button
+                onClick={() => window.location.reload()}
+                style={{
+                  backgroundColor: '#1F2937',
+                  color: '#E5E7EB',
+                  border: '1px solid rgba(255, 255, 255, 0.15)',
+                  padding: '0.75rem 1.5rem',
+                  borderRadius: '0.5rem',
+                  fontSize: '1rem',
+                  fontWeight: '500',
+                  cursor: 'pointer'
+                }}
+              >
+                Recargar página
+              </button>
+            </div>
           </div>
         </div>
       );

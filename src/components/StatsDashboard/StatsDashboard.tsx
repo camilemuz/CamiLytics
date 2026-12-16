@@ -52,7 +52,10 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
           selectedOpt?.number != null && ev.primaryPlayerNumber === selectedOpt.number;
         if (!matchesId && !matchesNum) continue;
       }
-      const zone = ev.zone || 'ZONA_2';
+      const zone =
+        ev.zone === 'ZONA_1' || ev.zone === 'ZONA_2' || ev.zone === 'ZONA_3'
+          ? ev.zone
+          : 'ZONA_2';
       if (ev.type === 'INTERCEPTION') {
         result[zone].rec += 1;
       } else if (
