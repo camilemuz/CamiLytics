@@ -23,6 +23,7 @@ interface PitchRadarProps {
   activeZone?: PitchZone | null;
   aiBallPos?: { x: number; y: number } | null;
   isRealVideoMode?: boolean;
+  transparentOverlay?: boolean;
 }
 
 export const PitchRadar: React.FC<PitchRadarProps> = ({
@@ -38,6 +39,7 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
   activeZone = null,
   aiBallPos = null,
   isRealVideoMode = false,
+  transparentOverlay = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -60,17 +62,22 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
 
     ctx.clearRect(0, 0, width, height);
 
-    const pitchGrad = ctx.createLinearGradient(0, 0, width, height);
-    pitchGrad.addColorStop(0, '#061a12');
-    pitchGrad.addColorStop(1, '#020b08');
-    ctx.fillStyle = pitchGrad;
-    ctx.fillRect(0, 0, width, height);
+    if (transparentOverlay) {
+      ctx.fillStyle = 'rgba(8, 12, 18, 0.28)';
+      ctx.fillRect(0, 0, width, height);
+    } else {
+      const pitchGrad = ctx.createLinearGradient(0, 0, width, height);
+      pitchGrad.addColorStop(0, '#061a12');
+      pitchGrad.addColorStop(1, '#020b08');
+      ctx.fillStyle = pitchGrad;
+      ctx.fillRect(0, 0, width, height);
 
-    const stripes = 10;
-    const stripeW = width / stripes;
-    for (let s = 0; s < stripes; s += 2) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.015)';
-      ctx.fillRect(s * stripeW, 0, stripeW, height);
+      const stripes = 10;
+      const stripeW = width / stripes;
+      for (let s = 0; s < stripes; s += 2) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.015)';
+        ctx.fillRect(s * stripeW, 0, stripeW, height);
+      }
     }
 
     // Dibujar Zonas 1, 2 y 3 en el Radar 2D
@@ -112,8 +119,8 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
     }
 
     // Líneas reglamentarias del campo
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = transparentOverlay ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = transparentOverlay ? 1.4 : 1.5;
     ctx.strokeRect(4, 4, width - 8, height - 8);
 
     ctx.beginPath();
@@ -229,59 +236,87 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
       ctx.restore();
     }
 
-    // Jugadores (22 Nodos)
+    // Jugadores (Triángulos Home / Círculos Away estilo Veo + Halo SOLO en seleccionado)
     for (const p of currentFrame.players) {
       const norm = HomographyEngine.pitchToNormalizedCanvas(p.pitchPos);
       const px = norm.x * width;
       const py = norm.y * height;
       const isSelected = selectedPlayerId === p.id;
+      const isHome = p.team === 'home';
 
-      let color = p.team === 'home' ? homeColor : awayColor;
+      let color = isHome ? homeColor : awayColor;
       if (p.role === 'GK') color = '#10B981';
 
       if (isSelected) {
+        ctx.save();
+        ctx.shadowColor = '#00E5D1';
+        ctx.shadowBlur = 12;
         ctx.beginPath();
         ctx.arc(px, py, 13, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(0, 245, 212, 0.35)';
+        ctx.fillStyle = 'rgba(0, 229, 209, 0.35)';
         ctx.fill();
-        ctx.strokeStyle = '#00F5D4';
+        ctx.strokeStyle = '#00E5D1';
         ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (isHome) {
+        const r = isSelected ? 8.5 : 7.5;
+        ctx.beginPath();
+        ctx.moveTo(px, py - r);
+        ctx.lineTo(px + r * 0.9, py + r * 0.75);
+        ctx.lineTo(px - r * 0.9, py + r * 0.75);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(px, py, isSelected ? 7.5 : 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = transparentOverlay ? '#111827' : color;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.3;
         ctx.stroke();
       }
 
-      ctx.beginPath();
-      ctx.arc(px, py, isSelected ? 8 : 7, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = 'bold 9px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(p.number.toString(), px, py);
+      if (!transparentOverlay) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(p.number.toString(), px, isHome ? py + 2 : py);
+      }
     }
 
-    // Balón
-    if (currentFrame.ball && currentFrame.ball.isInPlay) {
-      const bNorm = HomographyEngine.pitchToNormalizedCanvas(currentFrame.ball.pitchPos);
+    // Balón (cruz + punto amarillo brillante estilo Veo)
+    const activeBall = currentFrame.ball?.isInPlay ? currentFrame.ball.pitchPos : aiBallPos;
+    if (activeBall) {
+      const bNorm = HomographyEngine.pitchToNormalizedCanvas(activeBall);
       const bx = bNorm.x * width;
       const by = bNorm.y * height;
 
       ctx.beginPath();
-      ctx.arc(bx, by, 7, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 230, 0, 0.35)';
+      ctx.arc(bx, by, 8, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
       ctx.fill();
 
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(bx, by, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 1;
+      ctx.moveTo(bx - 5, by);
+      ctx.lineTo(bx + 5, by);
+      ctx.moveTo(bx, by - 5);
+      ctx.lineTo(bx, by + 5);
       ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(bx, by, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#FEF08A';
+      ctx.fill();
     }
   }, [
     currentFrame,
@@ -295,6 +330,7 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
     effectiveActiveZone,
     aiBallPos,
     isRealVideoMode,
+    transparentOverlay,
   ]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -317,6 +353,21 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
 
     onSelectPlayer(closest ? closest.id : null);
   };
+
+  if (transparentOverlay) {
+    return (
+      <div className="relative rounded-xl overflow-hidden border border-white/30 aspect-[105/68] backdrop-blur-[1px] shadow-lg">
+        <canvas
+          ref={canvasRef}
+          aria-label="Radar transparente estilo Veo"
+          width={420}
+          height={272}
+          onClick={handleCanvasClick}
+          className="w-full h-full cursor-crosshair block"
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="glass-card p-3 flex flex-col gap-2">

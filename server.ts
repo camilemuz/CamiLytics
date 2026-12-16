@@ -34,26 +34,36 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+const FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash-lite',
+];
+
 async function generateWithRetry(
   ai: GoogleGenAI,
-  params: Parameters<GoogleGenAI['models']['generateContent']>[0],
-  retries = 2
+  params: Parameters<GoogleGenAI['models']['generateContent']>[0]
 ) {
+  const requested = params.model || FALLBACK_MODELS[0];
+  const queue = [requested, ...FALLBACK_MODELS.filter((m) => m !== requested)];
   let lastErr: unknown;
-  for (let attempt = 0; attempt <= retries; attempt++) {
+
+  for (let i = 0; i < queue.length; i++) {
+    const model = queue[i];
     try {
-      return await ai.models.generateContent(params);
+      return await ai.models.generateContent({ ...params, model });
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
-      const isTransient = /503|UNAVAILABLE|high demand|429/i.test(msg);
-      if (isTransient && attempt < retries) {
-        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      const isTransientOrModel = /503|UNAVAILABLE|high demand|429|404|no longer available/i.test(msg);
+      if (isTransientOrModel && i < queue.length - 1) {
+        await new Promise((r) => setTimeout(r, 1100 * (i + 1)));
         continue;
       }
-      if (isTransient) {
+      if (isTransientOrModel) {
         throw new Error(
-          'El servidor de IA de Google tiene alta demanda temporal (503). Intenta de nuevo en unos segundos.'
+          'Los servidores de IA de Google están saturados en este instante. Intenta de nuevo en unos segundos.'
         );
       }
       throw err;

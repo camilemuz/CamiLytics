@@ -52,6 +52,8 @@ import { PlayerStats } from './types/match';
 import { TelestratorElement, TelestratorTool } from './types/telestrator';
 import { TrackingEngine } from './engine/trackingEngine';
 import { HomographyEngine } from './engine/homographyEngine';
+import { LiveVideoTracker } from './engine/liveVideoTracker';
+import { MatchFrame } from './types/tracking';
 import {
   AITrainingProfile,
   TrainingExample,
@@ -91,7 +93,9 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyzer');
   const [showTelestratorPanel, setShowTelestratorPanel] = useState<boolean>(false);
   const [showAiVisionPanel, setShowAiVisionPanel] = useState<boolean>(false);
-  const [showFloatingRadar, setShowFloatingRadar] = useState<boolean>(false);
+  const [showFloatingRadar, setShowFloatingRadar] = useState<boolean>(true);
+  const [liveTrackedFrame, setLiveTrackedFrame] = useState<MatchFrame | null>(null);
+  const liveTrackerRef = useRef<LiveVideoTracker | null>(null);
   const [rightSidebarTab, setRightSidebarTab] = useState<'clips' | 'ai' | 'radar'>('clips');
   const [viewMode, setViewMode] = useState<ViewMode>(
     () => (localStorage.getItem('camilytics_view_mode') === 'player' ? 'player' : 'coach')
@@ -398,11 +402,38 @@ export const App: React.FC = () => {
     }
   }, [activePlaylist, activePlaylistClips, activePlaylistClipIndex, currentTime, isFreezeFrameActive, isPlaying]);
 
-  // Obtener el fotograma actual (Modo Demo)
+  // Tracker visual en tiempo real (CV navegador) para mostrar jugadores y balón en radar/vídeo en modo vídeo real o en vivo
+  useEffect(() => {
+    if (mediaMode === 'demo') {
+      setLiveTrackedFrame(null);
+      liveTrackerRef.current?.reset();
+      return;
+    }
+    if (!liveTrackerRef.current) {
+      liveTrackerRef.current = new LiveVideoTracker();
+    }
+    const tick = () => {
+      const vid = videoElementRef.current;
+      if (!vid || vid.videoWidth === 0 || !liveTrackerRef.current) return;
+      const frame = liveTrackerRef.current.processVideoFrame(vid, {
+        timestamp: vid.currentTime,
+        homeColor: match.homeTeam.primaryColor,
+        awayColor: match.awayTeam.primaryColor,
+        cameraViewport,
+        aiBallPos,
+      });
+      if (frame) setLiveTrackedFrame(frame);
+    };
+    tick();
+    const id = window.setInterval(tick, 220);
+    return () => window.clearInterval(id);
+  }, [mediaMode, match.homeTeam.primaryColor, match.awayTeam.primaryColor, cameraViewport, aiBallPos]);
+
+  // Obtener el fotograma actual (Demo o CV en tiempo real sobre vídeo real)
   const currentFrame = useMemo(() => {
-    if (mediaMode !== 'demo') return null;
+    if (mediaMode !== 'demo') return liveTrackedFrame;
     return TrackingEngine.getFrameAtTime(match.frames, currentTime);
-  }, [match.frames, currentTime, mediaMode]);
+  }, [match.frames, currentTime, mediaMode, liveTrackedFrame]);
 
   // Mostrar alerta visual temporal sobre el vídeo cuando la IA detecta una acción
   const triggerLiveBanner = useCallback((evt: MatchEvent) => {
@@ -654,7 +685,13 @@ export const App: React.FC = () => {
         const frames = await extractVideoWindowFrames(uploadedVideoUrl, start, end, 4);
         if (scanAbortRef.current) break;
         if (frames.length > 0) {
-          await runSequenceAnalysis(frames, 'video');
+          try {
+            await runSequenceAnalysis(frames, 'video');
+          } catch (winErr) {
+            setAiError(winErr instanceof Error ? winErr.message : 'Ventana omitida por saturación temporal; continuando...');
+            await new Promise((r) => setTimeout(r, 3000));
+          }
+          await new Promise((r) => setTimeout(r, 1200));
         }
       }
     } catch (err) {
@@ -1713,20 +1750,21 @@ export const App: React.FC = () => {
                   />
 
                   {showFloatingRadar && (
-                    <div className="hidden sm:block absolute top-3 right-3 z-20 w-56 md:w-64 opacity-30 hover:opacity-85 transition-opacity rounded-xl overflow-hidden shadow-lg">
+                    <div className="hidden sm:block absolute top-3 right-3 z-20 w-52 sm:w-64 md:w-72">
                       <PitchRadar
                         currentFrame={currentFrame}
                         selectedPlayerId={selectedPlayerId}
                         onSelectPlayer={setSelectedPlayerId}
                         homeColor={match.homeTeam.primaryColor}
                         awayColor={match.awayTeam.primaryColor}
-                        showZones={showZones}
+                        showZones={false}
                         cameraMode={trainingProfile.cameraMode}
                         cameraViewport={cameraViewport}
                         attackDirection={trainingProfile.attackDirection}
                         activeZone={activeZone}
                         aiBallPos={aiBallPos}
                         isRealVideoMode={mediaMode !== 'demo'}
+                        transparentOverlay
                       />
                     </div>
                   )}
