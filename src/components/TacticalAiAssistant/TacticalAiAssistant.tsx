@@ -262,7 +262,7 @@ export const TacticalAiAssistant: React.FC<TacticalAiAssistantProps> = ({
           {isLoading && (
             <div className="flex items-center gap-2 text-sm text-emerald-400">
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{apiKey && includeFrame ? 'Analizando el fotograma del vídeo...' : 'Analizando datos del partido...'}</span>
+              <span>{includeFrame ? 'Analizando el fotograma del vídeo...' : 'Analizando datos del partido...'}</span>
             </div>
           )}
         </div>

@@ -34,6 +34,34 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+async function generateWithRetry(
+  ai: GoogleGenAI,
+  params: Parameters<GoogleGenAI['models']['generateContent']>[0],
+  retries = 2
+) {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient = /503|UNAVAILABLE|high demand|429/i.test(msg);
+      if (isTransient && attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        continue;
+      }
+      if (isTransient) {
+        throw new Error(
+          'El servidor de IA de Google tiene alta demanda temporal (503). Intenta de nuevo en unos segundos.'
+        );
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
 interface IncomingFrame {
   timestamp: number;
   imageBase64: string;
@@ -259,7 +287,7 @@ POLÍTICA DE DETECCIÓN:
       text: 'Identifica las referencias visuales del campo, el encuadre actual de la cámara (viewportStartX..viewportEndX), la zona real (ZONA_1, ZONA_2 o ZONA_3) y todas las acciones ocurridas. Prioriza detectar errores técnicos (TURNOVER_LOST cuando un jugador pierde el balón, BAD_PASS, BAD_CROSS, BAD_HEADER) y recuperaciones (INTERCEPTION). Cuando se vea el dorsal en la camiseta, incluye playerNumber.',
     });
 
-    const response = await ai.models.generateContent({
+    const response = await generateWithRetry(ai, {
       model: 'gemini-3.5-flash-lite',
       contents: { parts },
       config: {
@@ -454,7 +482,7 @@ ${JSON.stringify(trainingStats || {}, null, 2)}`;
       });
     }
 
-    const response = await ai.models.generateContent({
+    const response = await generateWithRetry(ai, {
       model: 'gemini-3.5-flash-lite',
       contents: { parts },
       config: {
@@ -504,7 +532,7 @@ Reglas:
 - Destaca 2 o 3 fortalezas reales observadas (buenas habilitaciones, buenos centros, pases largos efectivos).
 - Elige hasta 4 IDs exactos de la lista de eventos en "recommendedClipIds" que sean los más importantes para proyectar en el vestuario.`;
 
-    const response = await ai.models.generateContent({
+    const response = await generateWithRetry(ai, {
       model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: {
