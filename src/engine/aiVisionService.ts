@@ -173,29 +173,50 @@ export async function analyzeFrameSequenceWithAI(params: {
 }): Promise<SequenceAnalysisResult> {
   const { frames, mode, trainingProfile, previousContext = null, teamContext } = params;
 
-  const response = await fetch(`${BACKEND_API_URL}/api/ai/analyze-sequence`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      frames,
-      mode,
-      cameraMode: trainingProfile.cameraMode,
-      attackDirection: trainingProfile.attackDirection,
-      previousContext,
-      sensitivity: trainingProfile.sensitivity,
-      teamContext,
-      customDefinitions: trainingProfile.customDefinitions,
-      trainingExamples: trainingProfile.examples.slice(0, 12).map((ex) => ({
-        id: ex.id,
-        label: ex.label,
-        zone: ex.zone,
-        feedbackType: ex.feedbackType,
-        originalPrediction: ex.originalPrediction,
-        coachNote: ex.coachNote,
-        imageBase64: ex.imageBase64,
-      })),
-    }),
+  const payload = JSON.stringify({
+    frames,
+    mode,
+    cameraMode: trainingProfile.cameraMode,
+    attackDirection: trainingProfile.attackDirection,
+    previousContext,
+    sensitivity: trainingProfile.sensitivity,
+    teamContext,
+    customDefinitions: trainingProfile.customDefinitions,
+    trainingExamples: trainingProfile.examples.slice(0, 12).map((ex) => ({
+      id: ex.id,
+      label: ex.label,
+      zone: ex.zone,
+      feedbackType: ex.feedbackType,
+      originalPrediction: ex.originalPrediction,
+      coachNote: ex.coachNote,
+      imageBase64: ex.imageBase64,
+    })),
   });
+
+  let response: Response | null = null;
+  let lastFetchErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      response = await fetch(`${BACKEND_API_URL}/api/ai/analyze-sequence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      break;
+    } catch (err) {
+      lastFetchErr = err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+    }
+  }
+
+  if (!response) {
+    const rawMsg = lastFetchErr instanceof Error ? lastFetchErr.message : '';
+    throw new Error(
+      `El servidor IA en Render se está despertando o actualizando (${rawMsg || 'sin conexión'}). Espera 15 segundos y vuelve a pulsar Analizar.`
+    );
+  }
 
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {

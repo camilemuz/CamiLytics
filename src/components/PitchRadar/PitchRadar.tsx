@@ -206,7 +206,6 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
         ctx.lineWidth = 2;
         ctx.stroke();
       }
-      return;
     }
 
     if (!currentFrame) return;
@@ -300,7 +299,7 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas || !currentFrame || isRealVideoMode) return;
+    if (!canvas || !currentFrame) return;
     const rect = canvas.getBoundingClientRect();
     const clickX = ((e.clientX - rect.left) / rect.width) * HomographyEngine.PITCH_LENGTH_METERS;
     const clickY = ((e.clientY - rect.top) / rect.height) * HomographyEngine.PITCH_WIDTH_METERS;

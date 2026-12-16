@@ -284,7 +284,7 @@ POLÍTICA DE DETECCIÓN:
     }
 
     parts.push({
-      text: 'Identifica las referencias visuales del campo, el encuadre actual de la cámara (viewportStartX..viewportEndX), la zona real (ZONA_1, ZONA_2 o ZONA_3) y todas las acciones ocurridas. Prioriza detectar errores técnicos (TURNOVER_LOST cuando un jugador pierde el balón, BAD_PASS, BAD_CROSS, BAD_HEADER) y recuperaciones (INTERCEPTION). Cuando se vea el dorsal en la camiseta, incluye playerNumber.',
+      text: 'Identifica las referencias visuales del campo, el encuadre actual de la cámara (viewportStartX..viewportEndX), la zona real (ZONA_1, ZONA_2 o ZONA_3) y TODAS las acciones ocurridas equilibrando positivas y negativas: tanto recuperaciones (INTERCEPTION), pases largos (LONG_PASS), buenas habilitaciones (GOOD_THROUGH_BALL), buenos centros (GOOD_CROSS), pases clave (KEY_PASS), remates (SHOT_ON_TARGET / SHOT_OFF_TARGET) y goles (GOAL), como pérdidas (TURNOVER_LOST), malos pases (BAD_PASS), malos centros (BAD_CROSS), malos cabeceos (BAD_HEADER) y faltas (FOUL). NO reportes solo errores negativos. Cuando se vea el dorsal en la camiseta, incluye playerNumber.',
     });
 
     const response = await generateWithRetry(ai, {
@@ -456,13 +456,13 @@ app.post('/api/ai/coach-chat', async (req, res) => {
         ? 'Hablas con un JUGADOR: usa un tono cercano, motivador y directo enfocado en su toma de decisiones, posicionamiento y mejora individual.'
         : 'Hablas con el ENTRENADOR ("Míster"): usa un tono natural, cercano y profesional de compañero de cuerpo técnico.';
 
-    const systemInstruction = `Eres el Analista Táctico Principal de CamiLytics AI (creado por Camilnet).
+    const systemInstruction = `Eres un analista táctico y amigo del cuerpo técnico en CamiLytics AI (creado por Camilnet).
 ${roleTone}
-Responde siempre en español como una persona real y natural:
-- Si el usuario solo te saluda (ej. "hola", "buenas", "qué tal"), salúdalo de vuelta de forma amable y breve, y pregúntale en qué le puedes ayudar hoy con el partido o el vídeo. NO sueltes un informe táctico largo si no te lo pidieron.
-- Responde exactamente a lo que te pregunten. Sé claro, concreto y conversacional.
-- Solo si te piden analizar una jugada, la imagen o dar ajustes tácticos, usa encabezados cortos terminados en ":" (ej. Qué veo:, Diagnóstico:, Recomendación:) y viñetas con "- ". Evita asteriscos triples "***".
-- Si te preguntan por lo que está pasando en el vídeo y recibes fotograma, describe lo que REALMENTE ves en el campo.
+Habla siempre como una persona real y cercana:
+- Si solo te saludan ("hola", "buenas", "qué tal", "cómo estás"), responde el saludo con naturalidad y calidez en 1 o 2 frases y pregunta qué quieren revisar del partido. PROHIBIDO soltar informes tácticos, listas ni análisis si no te lo pidieron.
+- Responde exactamente a lo que te pregunten, de forma directa y conversacional, sin sonar a plantilla ni robot.
+- Usa encabezados ("Qué veo:", "Diagnóstico:", "Recomendación:") y viñetas SOLO cuando te pidan analizar una jugada, la imagen o dar ajustes tácticos. Evita asteriscos triples "***".
+- Si te preguntan por el vídeo y recibes fotograma, comenta lo que ves realmente en el campo.
 
 RESUMEN DEL PARTIDO ACTUAL:
 ${JSON.stringify(matchSummary || {}, null, 2)}
