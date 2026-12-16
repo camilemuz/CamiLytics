@@ -378,25 +378,31 @@ export async function exportClipsAsVideo(
   }, 0);
 
   let recordedElapsed = 0;
-  recorder.start(250);
+  let recorderStarted = false;
 
   try {
     for (let i = 0; i < sortedClips.length; i++) {
       const clip = sortedClips[i];
-      const start = Math.max(0, Math.min(duration - 0.5, clip.clipStart));
-      const end = Math.max(start + 1.5, Math.min(duration, clip.clipEnd));
+      const start = Math.max(0, Math.min(duration - 1, clip.clipStart));
+      const end = Math.max(start + 2, Math.min(duration, clip.clipEnd + 0.35));
       const clipLen = end - start;
 
       options.onProgress?.(
         Math.min(96, Math.round((recordedElapsed / Math.max(1, totalClipDuration)) * 90) + 5),
         sortedClips.length === 1
-          ? `Exportando clip: ${getActionLabel(clip.type)}...`
+          ? `Exportando jugada completa (${Math.round(clipLen)}s): ${getActionLabel(clip.type)}...`
           : `Grabando clip ${i + 1} de ${sortedClips.length} (${getActionLabel(clip.type)})...`
       );
 
       video.currentTime = start;
-      await waitForEvent(video, 'seeked', 6000);
+      await waitForEvent(video, 'seeked', 8000);
+      ctx.drawImage(video, 0, 0, outW, outH);
       await video.play();
+
+      if (!recorderStarted) {
+        recorder.start(250);
+        recorderStarted = true;
+      }
 
       await new Promise<void>((resolveClip) => {
         let rafId = 0;
@@ -439,7 +445,15 @@ export async function exportClipsAsVideo(
     }
   } finally {
     video.pause();
-    if (recorder.state !== 'inactive') {
+    if (recorder.state === 'recording') {
+      try {
+        recorder.requestData();
+      } catch {
+        // ignore if unsupported
+      }
+      await new Promise((r) => setTimeout(r, 180));
+      recorder.stop();
+    } else if (recorder.state !== 'inactive') {
       recorder.stop();
     }
     stream.getTracks().forEach((t) => t.stop());

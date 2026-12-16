@@ -36,7 +36,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [activeTab, setActiveTab] = useState<'video' | 'data'>('video');
   const [isExportingVideo, setIsExportingVideo] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
-  const [clipDuration, setClipDuration] = useState<number>(10);
+  const [clipDuration, setClipDuration] = useState<number>(16);
   const [downloaded, setDownloaded] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -47,7 +47,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setVideoProgress(0);
     setErrorMsg(null);
 
-    const startTime = Math.max(0, currentTime - 2);
+    const preRoll = Math.min(6, Math.floor(clipDuration * 0.4));
+    const startTime = Math.max(0, currentTime - preRoll);
     const maxDur = match.durationSeconds > 0 ? match.durationSeconds : startTime + clipDuration;
     const endTime = Math.min(maxDur, startTime + clipDuration);
 
