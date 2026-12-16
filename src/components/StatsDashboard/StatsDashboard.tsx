@@ -69,6 +69,42 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
     }
     return result;
   }, [events, selectedFilter, playerOptions]);
+  const scoutingTotals = useMemo(() => {
+    const t = {
+      longPass: 0,
+      goodThrough: 0,
+      shotsOn: 0,
+      goalsFor: 0,
+      goodCross: 0,
+      badPass: 0,
+      badCross: 0,
+      badHeader: 0,
+      fouls: 0,
+      goalsAgainst: 0,
+    };
+    const selectedOpt = playerOptions.find((o) => o.key === selectedFilter);
+    for (const ev of events) {
+      if (ev.feedbackStatus === 'rejected') continue;
+      if (selectedFilter !== 'ALL') {
+        const matchesId = ev.primaryPlayerId && ev.primaryPlayerId === selectedFilter;
+        const matchesNum =
+          selectedOpt?.number != null && ev.primaryPlayerNumber === selectedOpt.number;
+        if (!matchesId && !matchesNum) continue;
+      }
+      if (ev.type === 'LONG_PASS') t.longPass += 1;
+      else if (ev.type === 'GOOD_THROUGH_BALL') t.goodThrough += 1;
+      else if (ev.type === 'SHOT_ON_TARGET') t.shotsOn += 1;
+      else if (ev.type === 'GOAL' && ev.team === 'home') t.goalsFor += 1;
+      else if (ev.type === 'GOAL' && ev.team === 'away') t.goalsAgainst += 1;
+      else if (ev.type === 'GOOD_CROSS') t.goodCross += 1;
+      else if (ev.type === 'BAD_PASS') t.badPass += 1;
+      else if (ev.type === 'BAD_CROSS') t.badCross += 1;
+      else if (ev.type === 'BAD_HEADER') t.badHeader += 1;
+      else if (ev.type === 'FOUL') t.fouls += 1;
+    }
+    return t;
+  }, [events, selectedFilter, playerOptions]);
+
   const StatBar = ({
     label,
     homeVal,
@@ -221,6 +257,31 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
             <div className="text-zinc-200 font-semibold mb-1">Finalización</div>
             <div className="text-emerald-400 font-mono font-bold">{zonalCounts.ZONA_3.rec} Rec.</div>
             <div className="text-rose-400 font-mono text-[10px]">{zonalCounts.ZONA_3.loss} Pérd.</div>
+          </div>
+        </div>
+
+        {/* Resumen Scouting: Positivas vs Negativas (incluye Centros Buenos/Malos y Goles en Contra) */}
+        <div className="grid grid-cols-2 gap-2 mt-2.5 text-[11px]">
+          <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg p-2 space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+              Acciones Positivas
+            </div>
+            <div className="flex justify-between text-zinc-300"><span>Pases Largos</span><strong className="font-mono text-white">{scoutingTotals.longPass}</strong></div>
+            <div className="flex justify-between text-zinc-300"><span>Habilit. Correctas</span><strong className="font-mono text-white">{scoutingTotals.goodThrough}</strong></div>
+            <div className="flex justify-between text-zinc-300"><span>Remates al Arco</span><strong className="font-mono text-white">{scoutingTotals.shotsOn}</strong></div>
+            <div className="flex justify-between text-zinc-300"><span>Centros Buenos</span><strong className="font-mono text-white">{scoutingTotals.goodCross}</strong></div>
+            <div className="flex justify-between text-zinc-300"><span>Goles a Favor</span><strong className="font-mono text-emerald-400">{scoutingTotals.goalsFor}</strong></div>
+          </div>
+
+          <div className="bg-rose-500/5 border border-rose-500/20 rounded-lg p-2 space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-rose-400">
+              Acciones Negativas
+            </div>
+            <div className="flex justify-between text-zinc-300"><span>Pases Incorr.</span><strong className="font-mono text-white">{scoutingTotals.badPass}</strong></div>
+            <div className="flex justify-between text-zinc-300"><span>Centros Malos</span><strong className="font-mono text-white">{scoutingTotals.badCross}</strong></div>
+            <div className="flex justify-between text-zinc-300"><span>Mal Cabeceo</span><strong className="font-mono text-white">{scoutingTotals.badHeader}</strong></div>
+            <div className="flex justify-between text-zinc-300"><span>Faltas Comet.</span><strong className="font-mono text-white">{scoutingTotals.fouls}</strong></div>
+            <div className="flex justify-between text-zinc-300"><span>Goles en Contra</span><strong className="font-mono text-rose-400">{scoutingTotals.goalsAgainst}</strong></div>
           </div>
         </div>
       </div>

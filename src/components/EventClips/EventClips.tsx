@@ -112,8 +112,11 @@ export const EventClips: React.FC<EventClipsProps> = ({
   ).length;
 
   const filteredEvents = visibleEvents.filter((evt) => {
+    const isOpponentGoal = evt.type === 'GOAL' && evt.team === 'away';
+    const isOwnGoalForUs = evt.type === 'GOAL' && evt.team === 'home';
     if (
       filterType === 'ERRORS' &&
+      !isOpponentGoal &&
       ![
         'BAD_PASS',
         'TURNOVER_LOST',
@@ -131,11 +134,11 @@ export const EventClips: React.FC<EventClipsProps> = ({
     }
     if (
       filterType === 'POSITIVE' &&
+      !isOwnGoalForUs &&
       ![
         'LONG_PASS',
         'GOOD_THROUGH_BALL',
         'GOOD_CROSS',
-        'GOAL',
         'SHOT_ON_TARGET',
         'INTERCEPTION',
         'KEY_PASS',
