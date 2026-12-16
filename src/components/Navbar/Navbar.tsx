@@ -103,14 +103,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="h-14 flex items-center justify-between gap-3">
         {/* Left: Brand Logo & Match Title */}
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="bg-white/95 px-2 py-0.5 rounded-lg shadow-sm ring-1 ring-white/20 shrink-0 flex items-center">
-              <img
-                src="/camilnet-logo.png"
-                alt="Camilnet"
-                className="h-7 w-auto object-contain"
-              />
-            </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <img
+              src="/camilytics-logo.jpg"
+              alt="CamiLytics"
+              className="w-9 h-9 rounded-xl object-cover ring-1 ring-cyan-400/40 shadow-md shadow-cyan-500/20 shrink-0"
+            />
             <div className="flex items-center gap-1.5">
               <span className="font-bold text-base sm:text-lg tracking-tight text-white">
                 CamiLytics

@@ -324,9 +324,11 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-              <Video className="w-5 h-5" />
-            </div>
+            <img
+              src="/camilytics-logo.jpg"
+              alt="CamiLytics"
+              className="w-10 h-10 rounded-xl object-cover ring-1 ring-cyan-400/35 shadow-md shrink-0"
+            />
             <div>
               <h2 className="text-base font-extrabold text-white">
                 Ingesta Real de Vídeo, Cámara & Celular En Vivo
@@ -387,7 +389,13 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
         {/* Tab 1: Archivo de Vídeo Real */}
         {activeTab === 'upload' && (
           <div className="flex flex-col gap-3">
-            <label className="border-2 border-dashed border-slate-700 hover:border-emerald-400 bg-slate-950/60 rounded-2xl p-9 flex flex-col items-center justify-center gap-4 cursor-pointer transition-all hover:bg-slate-900/40 group">
+            <label className="relative overflow-hidden border-2 border-dashed border-slate-700 hover:border-emerald-400 bg-slate-950/60 rounded-2xl p-9 flex flex-col items-center justify-center gap-4 cursor-pointer transition-all hover:bg-slate-900/40 group">
+              <img
+                src="/camilytics-logo.jpg"
+                alt=""
+                aria-hidden="true"
+                className="absolute right-4 bottom-3 w-16 h-16 rounded-2xl object-cover opacity-15 pointer-events-none select-none"
+              />
               <input
                 type="file"
                 accept="video/mp4,video/webm,video/quicktime,video/*"

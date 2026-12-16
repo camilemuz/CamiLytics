@@ -689,10 +689,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </button>
       </div>
 
-      {/* Watermark Logo */}
-      <div className="absolute bottom-3 right-3 z-20 pointer-events-none opacity-50 flex items-center gap-1 text-[11px] font-bold text-slate-300">
-        <Sparkles className="w-3 h-3 text-emerald-400" />
-        <span>CamiLytics AI</span>
+      {/* Brand Watermark Logo */}
+      <div className="absolute bottom-3 right-3 z-20 pointer-events-none select-none opacity-65 flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/35 backdrop-blur-xs border border-white/10">
+        <img
+          src="/camilytics-logo.jpg"
+          alt=""
+          className="w-5 h-5 rounded-md object-cover"
+        />
+        <span className="text-[11px] font-bold tracking-tight text-white">CamiLytics</span>
       </div>
     </div>
   );

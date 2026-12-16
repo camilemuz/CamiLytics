@@ -160,20 +160,60 @@ function drawBroadcastOverlay(
     y + badgeH * 0.56
   );
 
-  // Top-right subtle brand watermark
-  const wmText = 'CAMILYTICS AI PRO';
-  ctx.font = `800 ${Math.round(h * 0.022)}px Inter, system-ui, sans-serif`;
-  const wmW = ctx.measureText(wmText).width + 20;
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.7)';
-  ctx.beginPath();
-  ctx.roundRect(w - wmW - pad, pad, wmW, Math.round(h * 0.044), 8);
-  ctx.fill();
-  ctx.fillStyle = '#00F5D4';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(wmText, w - wmW / 2 - pad, pad + Math.round(h * 0.022));
+  // Bottom-right semi-transparent CamiLytics logo watermark
+  if (cachedWatermarkImg) {
+    const logoSize = Math.max(22, Math.round(h * 0.045));
+    const textSize = Math.round(h * 0.021);
+    ctx.font = `700 ${textSize}px Inter, system-ui, sans-serif`;
+    const brandText = 'CamiLytics';
+    const textW = ctx.measureText(brandText).width;
+    const boxW = logoSize + textW + 22;
+    const boxH = logoSize + 10;
+    const bx = w - boxW - pad;
+    const by = h - boxH - pad;
+
+    ctx.save();
+    ctx.globalAlpha = 0.65;
+    ctx.fillStyle = 'rgba(6, 10, 19, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 8);
+    ctx.fill();
+    ctx.drawImage(cachedWatermarkImg, bx + 6, by + 5, logoSize, logoSize);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(brandText, bx + logoSize + 12, by + boxH / 2);
+    ctx.restore();
+  } else {
+    const wmText = 'CAMILYTICS AI PRO';
+    ctx.font = `800 ${Math.round(h * 0.022)}px Inter, system-ui, sans-serif`;
+    const wmW = ctx.measureText(wmText).width + 20;
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.7)';
+    ctx.beginPath();
+    ctx.roundRect(w - wmW - pad, pad, wmW, Math.round(h * 0.044), 8);
+    ctx.fill();
+    ctx.fillStyle = '#00F5D4';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(wmText, w - wmW / 2 - pad, pad + Math.round(h * 0.022));
+  }
 
   ctx.restore();
+}
+
+let cachedWatermarkImg: HTMLImageElement | null = null;
+function loadBrandWatermark(): Promise<HTMLImageElement | null> {
+  if (cachedWatermarkImg) return Promise.resolve(cachedWatermarkImg);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      cachedWatermarkImg = img;
+      resolve(img);
+    };
+    img.onerror = () => resolve(null);
+    img.src = '/camilytics-logo.jpg';
+  });
 }
 
 function selectSupportedMimeType(): string {
@@ -293,6 +333,7 @@ export async function exportClipsAsVideo(
 
   options.onProgress?.(3, 'Preparando motor de recorte de vídeo...');
 
+  await loadBrandWatermark();
   const video = await prepareHiddenVideo(videoUrl);
   const srcW = video.videoWidth || 1280;
   const srcH = video.videoHeight || 720;

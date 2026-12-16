@@ -91,6 +91,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyzer');
   const [showTelestratorPanel, setShowTelestratorPanel] = useState<boolean>(false);
   const [showAiVisionPanel, setShowAiVisionPanel] = useState<boolean>(false);
+  const [showFloatingRadar, setShowFloatingRadar] = useState<boolean>(false);
   const [rightSidebarTab, setRightSidebarTab] = useState<'clips' | 'ai' | 'radar'>('clips');
   const [viewMode, setViewMode] = useState<ViewMode>(
     () => (localStorage.getItem('camilytics_view_mode') === 'player' ? 'player' : 'coach')
@@ -1663,52 +1664,73 @@ export const App: React.FC = () => {
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1">
               {/* Left / Central Column: Video-First Layout (8 Cols) */}
               <div className="xl:col-span-8 flex flex-col gap-3">
-                {/* Reproductor de Vídeo Real / En Vivo / Demo */}
-                <VideoPlayer
-                  currentFrame={currentFrame}
-                  currentTime={currentTime}
-                  telestratorElements={telestratorElements}
-                  onAddTelestratorElement={handleAddTelestratorElement}
-                  activeTool={activeTool}
-                  currentColor={currentColor}
-                  strokeWidth={strokeWidth}
-                  showAIBoxes={showAIBoxes}
-                  showSpeedTags={showSpeedTags}
-                  showZones={showZones}
-                  cameraMode={trainingProfile.cameraMode}
-                  cameraViewport={cameraViewport}
-                  attackDirection={trainingProfile.attackDirection}
-                  activeZone={activeZone}
-                  selectedPlayerId={selectedPlayerId}
-                  onSelectPlayer={setSelectedPlayerId}
-                  homeColor={match.homeTeam.primaryColor}
-                  awayColor={match.awayTeam.primaryColor}
-                  mediaMode={mediaMode}
-                  videoUrl={uploadedVideoUrl}
-                  liveStream={liveStream}
-                  isPlaying={isPlaying}
-                  playbackRate={playbackRate}
-                  onVideoDurationChange={(dur) =>
-                    setMatch((prev) => ({ ...prev, durationSeconds: dur }))
-                  }
-                  onVideoTimeUpdate={(t) => setCurrentTime(t)}
-                  videoElementRef={videoElementRef}
-                  isAIAnalyzing={isAnalyzingWindow || isScanningVideo}
-                  liveBanner={liveBanner}
-                  aiBallPos={aiBallPos}
-                  isFreezeFrameActive={isFreezeFrameActive}
-                  freezeCountdown={freezeCountdown}
-                  activePlaylistBanner={
-                    activePlaylist && activePlaylistClips[activePlaylistClipIndex]
-                      ? {
-                          playlistName: activePlaylist.name,
-                          currentIndex: activePlaylistClipIndex,
-                          total: activePlaylistClips.length,
-                          clipTitle: activePlaylistClips[activePlaylistClipIndex].title,
-                        }
-                      : null
-                  }
-                />
+                {/* Reproductor de Vídeo Real / En Vivo / Demo + Mini Radar Transparente opcional estilo Veo */}
+                <div className="relative">
+                  <VideoPlayer
+                    currentFrame={currentFrame}
+                    currentTime={currentTime}
+                    telestratorElements={telestratorElements}
+                    onAddTelestratorElement={handleAddTelestratorElement}
+                    activeTool={activeTool}
+                    currentColor={currentColor}
+                    strokeWidth={strokeWidth}
+                    showAIBoxes={showAIBoxes}
+                    showSpeedTags={showSpeedTags}
+                    showZones={showZones}
+                    cameraMode={trainingProfile.cameraMode}
+                    cameraViewport={cameraViewport}
+                    attackDirection={trainingProfile.attackDirection}
+                    activeZone={activeZone}
+                    selectedPlayerId={selectedPlayerId}
+                    onSelectPlayer={setSelectedPlayerId}
+                    homeColor={match.homeTeam.primaryColor}
+                    awayColor={match.awayTeam.primaryColor}
+                    mediaMode={mediaMode}
+                    videoUrl={uploadedVideoUrl}
+                    liveStream={liveStream}
+                    isPlaying={isPlaying}
+                    playbackRate={playbackRate}
+                    onVideoDurationChange={(dur) =>
+                      setMatch((prev) => ({ ...prev, durationSeconds: dur }))
+                    }
+                    onVideoTimeUpdate={(t) => setCurrentTime(t)}
+                    videoElementRef={videoElementRef}
+                    isAIAnalyzing={isAnalyzingWindow || isScanningVideo}
+                    liveBanner={liveBanner}
+                    aiBallPos={aiBallPos}
+                    isFreezeFrameActive={isFreezeFrameActive}
+                    freezeCountdown={freezeCountdown}
+                    activePlaylistBanner={
+                      activePlaylist && activePlaylistClips[activePlaylistClipIndex]
+                        ? {
+                            playlistName: activePlaylist.name,
+                            currentIndex: activePlaylistClipIndex,
+                            total: activePlaylistClips.length,
+                            clipTitle: activePlaylistClips[activePlaylistClipIndex].title,
+                          }
+                        : null
+                    }
+                  />
+
+                  {showFloatingRadar && (
+                    <div className="hidden sm:block absolute top-3 right-3 z-20 w-56 md:w-64 opacity-30 hover:opacity-85 transition-opacity rounded-xl overflow-hidden shadow-lg">
+                      <PitchRadar
+                        currentFrame={currentFrame}
+                        selectedPlayerId={selectedPlayerId}
+                        onSelectPlayer={setSelectedPlayerId}
+                        homeColor={match.homeTeam.primaryColor}
+                        awayColor={match.awayTeam.primaryColor}
+                        showZones={showZones}
+                        cameraMode={trainingProfile.cameraMode}
+                        cameraViewport={cameraViewport}
+                        attackDirection={trainingProfile.attackDirection}
+                        activeZone={activeZone}
+                        aiBallPos={aiBallPos}
+                        isRealVideoMode={mediaMode !== 'demo'}
+                      />
+                    </div>
+                  )}
+                </div>
 
                 {/* Timeline Interactivo */}
                 <Timeline
@@ -1731,35 +1753,49 @@ export const App: React.FC = () => {
                   onSelectEvent={handlePlayClip}
                 />
 
-                {/* Barra compacta de herramientas opcionales (colapsadas por defecto, estilo Broadcast) */}
-                {!isPlayerView && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      onClick={() => setShowTelestratorPanel((v) => !v)}
-                      aria-expanded={showTelestratorPanel}
-                      className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                        showTelestratorPanel
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-sm'
-                          : 'bg-[#111622] border-white/10 text-zinc-300 hover:text-white hover:border-white/25'
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                      Herramientas de dibujo
-                    </button>
-                    <button
-                      onClick={() => setShowAiVisionPanel((v) => !v)}
-                      aria-expanded={showAiVisionPanel}
-                      className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                        showAiVisionPanel
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-sm'
-                          : 'bg-[#111622] border-white/10 text-zinc-300 hover:text-white hover:border-white/25'
-                      }`}
-                    >
-                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                      Análisis IA
-                    </button>
-                  </div>
-                )}
+                {/* Barra compacta de herramientas opcionales */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {!isPlayerView && (
+                    <>
+                      <button
+                        onClick={() => setShowTelestratorPanel((v) => !v)}
+                        aria-expanded={showTelestratorPanel}
+                        className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                          showTelestratorPanel
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-sm'
+                            : 'bg-[#111622] border-white/10 text-zinc-300 hover:text-white hover:border-white/25'
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-cyan-400" />
+                        Herramientas de dibujo
+                      </button>
+                      <button
+                        onClick={() => setShowAiVisionPanel((v) => !v)}
+                        aria-expanded={showAiVisionPanel}
+                        className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                          showAiVisionPanel
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-sm'
+                            : 'bg-[#111622] border-white/10 text-zinc-300 hover:text-white hover:border-white/25'
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        Análisis IA
+                      </button>
+                    </>
+                  )}
+                  <button
+                    onClick={() => setShowFloatingRadar((v) => !v)}
+                    aria-expanded={showFloatingRadar}
+                    className={`hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                      showFloatingRadar
+                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 shadow-sm'
+                        : 'bg-[#111622] border-white/10 text-zinc-300 hover:text-white hover:border-white/25'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-cyan-400 opacity-70" />
+                    Radar transparente
+                  </button>
+                </div>
 
                 {!isPlayerView && showTelestratorPanel && (
                   <TelestratorToolbar
