@@ -17,6 +17,7 @@ import {
   Cpu,
   ExternalLink,
   Wifi,
+  FileJson,
 } from 'lucide-react';
 import {
   AttackDirection,
@@ -29,7 +30,13 @@ import {
 } from '../../types/events';
 import { MediaSourceMode } from '../VideoPlayer/VideoPlayer';
 import { COLAB_NOTEBOOK_URL } from '../MatchSetup/MatchSetupModal';
-import { checkGpuServerHealth, DriveVideoItem, listDriveVideos } from '../../engine/gpuAnalysisService';
+import {
+  checkGpuServerHealth,
+  DriveVideoItem,
+  GpuAnalysisResult,
+  listDriveVideos,
+  parseGpuAnalysisJson,
+} from '../../engine/gpuAnalysisService';
 
 interface AiVisionControlBarProps {
   mediaMode: MediaSourceMode;
@@ -66,6 +73,7 @@ interface AiVisionControlBarProps {
   gpuProgress?: number;
   gpuMessage?: string;
   onRunGpuAnalysis?: (gpuUrl: string, options?: { drivePath?: string; maxSeconds?: number }) => void;
+  onImportGpuJson?: (result: GpuAnalysisResult) => void;
   onOpenMatchSetup?: () => void;
 }
 
@@ -102,6 +110,7 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
   gpuProgress = 0,
   gpuMessage = '',
   onRunGpuAnalysis,
+  onImportGpuJson,
   onOpenMatchSetup,
 }) => {
   const [showQuickTeach, setShowQuickTeach] = useState(false);
@@ -286,6 +295,34 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
               {isGpuAnalyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cpu className="w-3.5 h-3.5" />}
               <span>{isGpuAnalyzing ? `GPU ${gpuProgress}%` : 'Analizar en GPU (Colab Gratis)'}</span>
             </button>
+          )}
+
+          {/* Importar archivo JSON generado directamente en Colab (Celda 5 sin túnel) */}
+          {onImportGpuJson && (
+            <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 text-xs font-bold transition-all cursor-pointer">
+              <FileJson className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Importar JSON Colab</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const txt = await file.text();
+                    const parsed = parseGpuAnalysisJson(JSON.parse(txt));
+                    onImportGpuJson(parsed);
+                    setGpuHealthMsg(
+                      `🟢 JSON importado: ${parsed.events.length} eventos y ${parsed.frames.length} cuadros de Radar 2D.`
+                    );
+                  } catch {
+                    setGpuHealthMsg('⚠️ Archivo JSON inválido. Usa el camilytics_analisis.json descargado de Colab.');
+                  }
+                }}
+              />
+            </label>
           )}
 
           {/* Cambiar equipos / colores / dirección */}

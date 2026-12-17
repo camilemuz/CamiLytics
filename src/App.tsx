@@ -2149,6 +2149,7 @@ export const App: React.FC = () => {
                     gpuProgress={gpuJob.progress}
                     gpuMessage={gpuJob.message}
                     onRunGpuAnalysis={(url, opts) => handleStartGpuAnalysis(url, undefined, opts)}
+                    onImportGpuJson={handleGpuAnalysisComplete}
                     onOpenMatchSetup={() => setIsSetupOpen(true)}
                   />
                 )}

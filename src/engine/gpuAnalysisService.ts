@@ -180,6 +180,23 @@ function mapGpuPlayers(rawPlayers: any[]): PlayerStats[] {
   }));
 }
 
+export function parseGpuAnalysisJson(raw: any): GpuAnalysisResult {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  return {
+    matchTitle: obj.matchTitle,
+    durationSeconds: obj.durationSeconds,
+    events: mapGpuEventsToMatchEvents(obj.events || []),
+    frames: Array.isArray(obj.frames) ? (obj.frames as MatchFrame[]) : [],
+    players: mapGpuPlayers(obj.players || []),
+    playerAppearances: Array.isArray(obj.playerAppearances)
+      ? (obj.playerAppearances as PlayerAppearanceSummary[])
+      : [],
+    teamStats: obj.teamStats,
+    meta: obj.meta,
+    warnings: Array.isArray(obj.warnings) ? obj.warnings : [],
+  };
+}
+
 export async function checkGpuServerHealth(baseUrl: string, apiToken?: string): Promise<GpuHealthInfo> {
   const clean = baseUrl.trim().replace(/\/+$/, '');
   const headers: Record<string, string> = {};
