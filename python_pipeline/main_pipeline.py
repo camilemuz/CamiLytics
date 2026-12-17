@@ -149,7 +149,11 @@ def process_match_video(
             "Posiciones 2D estimadas por perspectiva automática del césped (sin calibración manual de 4 puntos)."
         )
 
-    if enable_ocr and not ocr_reader.available:
+    if not _cuda_available():
+        warnings.append(
+            "Modo prueba rápida en CPU (yolov8n, 1 FPS, sin OCR de dorsales). Con GPU T4/Modal se activa precisión completa + lectura de dorsales."
+        )
+    elif enable_ocr and not ocr_reader.available:
         warnings.append("EasyOCR no está instalado en este entorno; los jugadores se agrupan por ID de seguimiento.")
 
     samples = []

@@ -118,12 +118,19 @@ def _enqueue_analysis_job(
             "result": None,
             "error": None,
         }
+    has_gpu = _cuda_available()
     chosen_model = (
         model
         if model in ("yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt")
         else DEFAULT_MODEL
     )
     safe_fps = max(1, min(6, int(target_fps or 3)))
+    effective_ocr = bool(enable_ocr)
+    # En modo CPU (sin GPU), usar yolov8n + 1 FPS + sin EasyOCR para que una prueba de 5 min tarde ~45s
+    if not has_gpu:
+        chosen_model = "yolov8n.pt"
+        safe_fps = 1
+        effective_ocr = False
     safe_dir = "right-to-left" if attack_direction == "right-to-left" else "left-to-right"
     _executor.submit(
         _run_job,
@@ -137,7 +144,7 @@ def _enqueue_analysis_job(
         away_color,
         safe_dir,
         safe_fps,
-        bool(enable_ocr),
+        effective_ocr,
         bool(delete_parent_dir),
     )
     return job_id
