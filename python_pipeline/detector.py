@@ -1,26 +1,150 @@
 """
-Módulo de Detección y Seguimiento Multi-Objetivo con YOLOv8 y ByteTrack.
-Rastrea continuamente a los 22 jugadores, árbitros y el balón en cada fotograma,
-filtrando público/banquillos fuera del césped.
+Módulo de Detección y Seguimiento Multi-Objetivo con YOLOv8 + Tracker Húngaro (IoU + Velocidad).
+Sin dependencia de supervision.ByteTrack (inmune a cambios de versión en Google Colab).
+Rastrea continuamente a los 22 jugadores, árbitros y el balón filtrando público fuera del césped.
 """
+
+from dataclasses import dataclass
+from typing import Optional
 
 import cv2
 import numpy as np
-import supervision as sv
+from scipy.optimize import linear_sum_assignment
 from ultralytics import YOLO
 
 
-def _create_bytetrack(frame_rate: int = 3):
-    """Compatible con supervision 0.18 hasta 0.26+."""
-    try:
-        return sv.ByteTrack(
-            track_activation_threshold=0.25,
-            lost_track_buffer=max(30, frame_rate * 8),
-            minimum_matching_threshold=0.8,
-            frame_rate=frame_rate,
+@dataclass
+class DetectionBatch:
+    xyxy: np.ndarray
+    confidence: np.ndarray
+    tracker_id: Optional[np.ndarray] = None
+
+    def __len__(self) -> int:
+        return int(len(self.xyxy))
+
+
+def _empty_batch() -> DetectionBatch:
+    return DetectionBatch(
+        xyxy=np.zeros((0, 4), dtype=np.float32),
+        confidence=np.zeros((0,), dtype=np.float32),
+        tracker_id=np.zeros((0,), dtype=np.int32),
+    )
+
+
+def _iou_matrix(boxes_a: np.ndarray, boxes_b: np.ndarray) -> np.ndarray:
+    """Calcula matriz IoU entre N cajas A y M cajas B en formato [x1, y1, x2, y2]."""
+    if len(boxes_a) == 0 or len(boxes_b) == 0:
+        return np.zeros((len(boxes_a), len(boxes_b)), dtype=np.float32)
+
+    a = boxes_a[:, None, :]
+    b = boxes_b[None, :, :]
+    xx1 = np.maximum(a[..., 0], b[..., 0])
+    yy1 = np.maximum(a[..., 1], b[..., 1])
+    xx2 = np.minimum(a[..., 2], b[..., 2])
+    yy2 = np.minimum(a[..., 3], b[..., 3])
+    inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
+
+    area_a = np.maximum(0.0, a[..., 2] - a[..., 0]) * np.maximum(0.0, a[..., 3] - a[..., 1])
+    area_b = np.maximum(0.0, b[..., 2] - b[..., 0]) * np.maximum(0.0, b[..., 3] - b[..., 1])
+    union = np.maximum(1e-6, area_a + area_b - inter)
+    return (inter / union).astype(np.float32)
+
+
+class VelocityIoUTracker:
+    """
+    Tracker multi-objeto estilo ByteTrack (predicción de velocidad constante +
+    asignación Húngara por IoU y proximidad de pies) implementado en NumPy/SciPy puro.
+    """
+
+    def __init__(self, max_lost: int = 24, max_dist_factor: float = 2.6):
+        self.max_lost = max(6, int(max_lost))
+        self.max_dist_factor = float(max_dist_factor)
+        self._next_id = 1
+        self._tracks = {}  # tid -> {bbox, vel, lost}
+
+    def update(self, xyxy: np.ndarray, conf: np.ndarray) -> DetectionBatch:
+        if len(xyxy) == 0:
+            for tid in list(self._tracks.keys()):
+                self._tracks[tid]["lost"] += 1
+                self._tracks[tid]["bbox"] = self._tracks[tid]["bbox"] + self._tracks[tid]["vel"] * 0.5
+                if self._tracks[tid]["lost"] > self.max_lost:
+                    del self._tracks[tid]
+            return _empty_batch()
+
+        xyxy = np.asarray(xyxy, dtype=np.float32)
+        conf = np.asarray(conf, dtype=np.float32)
+
+        if not self._tracks:
+            assigned_ids = np.zeros(len(xyxy), dtype=np.int32)
+            for i in range(len(xyxy)):
+                tid = self._next_id
+                self._next_id += 1
+                self._tracks[tid] = {
+                    "bbox": xyxy[i].copy(),
+                    "vel": np.zeros(4, dtype=np.float32),
+                    "lost": 0,
+                }
+                assigned_ids[i] = tid
+            return DetectionBatch(xyxy=xyxy, confidence=conf, tracker_id=assigned_ids)
+
+        track_ids = list(self._tracks.keys())
+        pred_boxes = np.array(
+            [self._tracks[tid]["bbox"] + self._tracks[tid]["vel"] * 0.65 for tid in track_ids],
+            dtype=np.float32,
         )
-    except TypeError:
-        return sv.ByteTrack(track_thresh=0.25, track_buffer=max(30, frame_rate * 8), match_thresh=0.8)
+
+        iou = _iou_matrix(pred_boxes, xyxy)
+
+        # Distancia normalizada entre pies (útil a 2-3 FPS cuando los jugadores corren rápido)
+        t_cx = (pred_boxes[:, 0] + pred_boxes[:, 2]) * 0.5
+        t_fy = pred_boxes[:, 3]
+        t_h = np.maximum(16.0, pred_boxes[:, 3] - pred_boxes[:, 1])
+
+        d_cx = (xyxy[:, 0] + xyxy[:, 2]) * 0.5
+        d_fy = xyxy[:, 3]
+        dist = np.hypot(t_cx[:, None] - d_cx[None, :], t_fy[:, None] - d_fy[None, :])
+        norm_dist = dist / t_h[:, None]
+
+        # Costo combinado: preferir alto IoU y baja distancia relativa
+        cost = (1.0 - iou) * 0.65 + np.minimum(norm_dist / self.max_dist_factor, 1.5) * 0.35
+        row_ind, col_ind = linear_sum_assignment(cost)
+
+        assigned_ids = np.full(len(xyxy), -1, dtype=np.int32)
+        matched_tracks = set()
+        matched_dets = set()
+
+        for r, c in zip(row_ind, col_ind):
+            if iou[r, c] >= 0.08 or norm_dist[r, c] <= self.max_dist_factor:
+                tid = track_ids[r]
+                old_box = self._tracks[tid]["bbox"]
+                new_box = xyxy[c]
+                vel = 0.6 * self._tracks[tid]["vel"] + 0.4 * (new_box - old_box)
+                self._tracks[tid] = {"bbox": new_box.copy(), "vel": vel, "lost": 0}
+                assigned_ids[c] = tid
+                matched_tracks.add(tid)
+                matched_dets.add(c)
+
+        # Incrementar perdidos en tracks no emparejados
+        for tid in track_ids:
+            if tid not in matched_tracks:
+                self._tracks[tid]["lost"] += 1
+                self._tracks[tid]["bbox"] = self._tracks[tid]["bbox"] + self._tracks[tid]["vel"] * 0.4
+                if self._tracks[tid]["lost"] > self.max_lost:
+                    del self._tracks[tid]
+
+        # Crear nuevos tracks para detecciones nuevas
+        for c in range(len(xyxy)):
+            if c not in matched_dets:
+                tid = self._next_id
+                self._next_id += 1
+                self._tracks[tid] = {
+                    "bbox": xyxy[c].copy(),
+                    "vel": np.zeros(4, dtype=np.float32),
+                    "lost": 0,
+                }
+                assigned_ids[c] = tid
+
+        return DetectionBatch(xyxy=xyxy, confidence=conf, tracker_id=assigned_ids)
 
 
 def compute_pitch_mask(frame: np.ndarray):
@@ -36,7 +160,6 @@ def compute_pitch_mask(frame: np.ndarray):
     small = cv2.resize(frame, (small_w, small_h), interpolation=cv2.INTER_AREA)
 
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-    # Rango amplio de césped natural/sintético (verde vivo a verde oliva/seco)
     lower = np.array([20, 22, 35], dtype=np.uint8)
     upper = np.array([96, 255, 255], dtype=np.uint8)
     mask = cv2.inRange(hsv, lower, upper)
@@ -57,7 +180,6 @@ def compute_pitch_mask(frame: np.ndarray):
     hull = cv2.convexHull(largest)
     hull_mask = np.zeros((small_h, small_w), dtype=np.uint8)
     cv2.drawContours(hull_mask, [hull], -1, 255, thickness=-1)
-    # Dilatar un poco para no cortar jugadores pegados a la línea de banda
     hull_mask = cv2.dilate(hull_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
 
     ys, xs = np.where(hull_mask > 0)
@@ -78,7 +200,7 @@ class VideoObjectDetector:
     def __init__(self, model_name: str = "yolov8m.pt", frame_rate: int = 3):
         self.model_name = model_name
         self.model = YOLO(model_name)
-        self.tracker = _create_bytetrack(frame_rate=frame_rate)
+        self.tracker = VelocityIoUTracker(max_lost=max(16, frame_rate * 6))
         self.imgsz = 1280 if self._has_cuda() else 640
         self._cached_mask = None
         self._cached_bounds = None
@@ -95,12 +217,11 @@ class VideoObjectDetector:
 
     def detect_and_track_frame(self, frame: np.ndarray):
         """
-        Ejecuta YOLOv8 + ByteTrack y devuelve:
-          (tracked_players, ball_detections, pitch_bounds)
+        Ejecuta YOLOv8 + VelocityIoUTracker y devuelve:
+          (tracked_players: DetectionBatch, ball_detections: DetectionBatch, pitch_bounds)
         """
         h, w = frame.shape[:2]
 
-        # Recalcular máscara de césped cada 8 muestras (ahorra tiempo en cámara móvil)
         if self._mask_counter % 8 == 0 or self._cached_mask is None:
             mask, bounds = compute_pitch_mask(frame)
             if mask is not None:
@@ -116,50 +237,56 @@ class VideoObjectDetector:
             classes=[0, 32],
             verbose=False,
         )[0]
-        detections = sv.Detections.from_ultralytics(results)
 
-        if len(detections) == 0:
-            empty = sv.Detections.empty()
-            return self.tracker.update_with_detections(empty), empty, self._cached_bounds
+        boxes = results.boxes
+        if boxes is None or len(boxes) == 0:
+            empty = _empty_batch()
+            return self.tracker.update(empty.xyxy, empty.confidence), empty, self._cached_bounds
 
-        confs = detections.confidence if detections.confidence is not None else np.ones(len(detections))
-        players_mask = (detections.class_id == 0) & (confs >= 0.28)
-        ball_mask = (detections.class_id == 32) & (confs >= 0.12)
+        xyxy = boxes.xyxy.cpu().numpy().astype(np.float32)
+        confs = boxes.conf.cpu().numpy().astype(np.float32)
+        cls_ids = boxes.cls.cpu().numpy().astype(np.int32)
 
-        player_detections = detections[players_mask]
-        ball_detections = detections[ball_mask]
+        players_mask = (cls_ids == 0) & (confs >= 0.28)
+        ball_mask = (cls_ids == 32) & (confs >= 0.12)
+
+        p_xyxy, p_conf = xyxy[players_mask], confs[players_mask]
+        b_xyxy, b_conf = xyxy[ball_mask], confs[ball_mask]
 
         # Filtrar personas fuera del césped (público, técnicos) o cajas gigantes en primer plano
-        if len(player_detections) > 0 and self._cached_mask is not None:
+        if len(p_xyxy) > 0 and self._cached_mask is not None:
             keep = []
-            for xyxy in player_detections.xyxy:
-                cx = int(np.clip((xyxy[0] + xyxy[2]) * 0.5, 0, w - 1))
-                foot_y = int(np.clip(xyxy[3], 0, h - 1))
-                box_h = float(xyxy[3] - xyxy[1])
-                box_w = float(xyxy[2] - xyxy[0])
+            for box in p_xyxy:
+                cx = int(np.clip((box[0] + box[2]) * 0.5, 0, w - 1))
+                foot_y = int(np.clip(box[3], 0, h - 1))
+                box_h = float(box[3] - box[1])
+                box_w = float(box[2] - box[0])
                 on_pitch = self._cached_mask[foot_y, cx] > 0
                 reasonable_size = (0.015 * h <= box_h <= 0.45 * h) and (box_w <= 0.25 * w)
                 keep.append(on_pitch and reasonable_size)
             keep_arr = np.array(keep, dtype=bool)
             if keep_arr.any():
-                player_detections = player_detections[keep_arr]
+                p_xyxy = p_xyxy[keep_arr]
+                p_conf = p_conf[keep_arr]
 
         # Filtrar falsos positivos de balón fuera del césped o demasiado grandes
-        if len(ball_detections) > 0:
+        if len(b_xyxy) > 0:
             keep_b = []
-            for xyxy in ball_detections.xyxy:
-                bw = float(xyxy[2] - xyxy[0])
-                bh = float(xyxy[3] - xyxy[1])
-                cx = int(np.clip((xyxy[0] + xyxy[2]) * 0.5, 0, w - 1))
-                cy = int(np.clip((xyxy[1] + xyxy[3]) * 0.5, 0, h - 1))
+            for box in b_xyxy:
+                bw = float(box[2] - box[0])
+                bh = float(box[3] - box[1])
+                cx = int(np.clip((box[0] + box[2]) * 0.5, 0, w - 1))
+                cy = int(np.clip((box[1] + box[3]) * 0.5, 0, h - 1))
                 size_ok = bw <= 0.06 * w and bh <= 0.08 * h
                 in_field = True
                 if self._cached_mask is not None:
-                    # Permitir balón alto sobre el césped (hasta 22% arriba del borde superior)
                     y_top = self._cached_bounds["y_top"] if self._cached_bounds else 0
                     in_field = (self._cached_mask[cy, cx] > 0) or (cy >= max(0, y_top - 0.22 * h))
                 keep_b.append(size_ok and in_field)
-            ball_detections = ball_detections[np.array(keep_b, dtype=bool)]
+            keep_b_arr = np.array(keep_b, dtype=bool)
+            b_xyxy = b_xyxy[keep_b_arr]
+            b_conf = b_conf[keep_b_arr]
 
-        tracked_players = self.tracker.update_with_detections(player_detections)
-        return tracked_players, ball_detections, self._cached_bounds
+        tracked_players = self.tracker.update(p_xyxy, p_conf)
+        ball_batch = DetectionBatch(xyxy=b_xyxy, confidence=b_conf)
+        return tracked_players, ball_batch, self._cached_bounds

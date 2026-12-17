@@ -5,6 +5,7 @@ import {
   Cpu,
   ExternalLink,
   FastForward,
+  HardDrive,
   Pause,
   Play,
   Rewind,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { AttackDirection } from '../../types/events';
+import { DriveVideoItem, listDriveVideos } from '../../engine/gpuAnalysisService';
 
 export const COLAB_NOTEBOOK_URL =
   'https://colab.research.google.com/github/camilemuz/CamiLytics/blob/main/python_pipeline/CamiLytics_GPU_Colab.ipynb';
@@ -26,6 +28,8 @@ export interface MatchSetupValues {
   awayColor: string;
   attackDirection: AttackDirection;
   gpuServerUrl?: string;
+  driveVideoPath?: string;
+  maxSeconds?: number;
   startGpuAnalysis?: boolean;
 }
 
@@ -152,6 +156,9 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
 }) => {
   const [values, setValues] = useState<MatchSetupValues>(initial);
   const [gpuUrl, setGpuUrl] = useState<string>(() => getSavedGpuUrl());
+  const [driveVideos, setDriveVideos] = useState<DriveVideoItem[]>([]);
+  const [selectedDrivePath, setSelectedDrivePath] = useState<string>('');
+  const [quickTestMode, setQuickTestMode] = useState<boolean>(false);
   const [gpuStatus, setGpuStatus] = useState<{
     state: 'idle' | 'checking' | 'ok' | 'error';
     text: string;
@@ -242,15 +249,24 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const gpuLabel = data.gpuName || (data.gpu ? 'NVIDIA GPU activa' : 'CPU (sin CUDA)');
+      const driveSuffix = data.driveMounted ? ' · 📂 Google Drive listo' : '';
       setGpuStatus({
         state: 'ok',
-        text: `Conectado: ${gpuLabel}${data.vramGb ? ` (${data.vramGb} GB VRAM)` : ''}`,
+        text: `Conectado v${data.version || '2'}: ${gpuLabel}${data.vramGb ? ` (${data.vramGb} GB VRAM)` : ''}${driveSuffix}`,
       });
+      if (data.driveMounted) {
+        listDriveVideos(clean)
+          .then((d) => setDriveVideos(d.videos))
+          .catch(() => setDriveVideos([]));
+      } else {
+        setDriveVideos([]);
+      }
     } catch {
       setGpuStatus({
         state: 'error',
         text: 'No responde todavía. Verifica que ejecutaste la última celda en Google Colab.',
       });
+      setDriveVideos([]);
     }
   };
 
@@ -264,6 +280,8 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
       homeName: values.homeName.trim(),
       awayName: values.awayName.trim(),
       gpuServerUrl: cleanGpu || undefined,
+      driveVideoPath: selectedDrivePath || undefined,
+      maxSeconds: quickTestMode ? 300 : undefined,
       startGpuAnalysis: startGpuAnalysis && Boolean(cleanGpu),
     });
   };
@@ -516,6 +534,41 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 {gpuStatus.text}
               </div>
             )}
+
+            {/* Selector instantáneo desde Google Drive (0 segundos de subida) */}
+            {driveVideos.length > 0 && (
+              <div className="rounded-lg bg-[#0B0F17] border border-emerald-500/30 p-2.5 flex flex-col gap-1.5">
+                <label className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+                  <HardDrive className="w-3.5 h-3.5" />
+                  Usar el vídeo desde Google Drive (0 seg de subida — empieza al instante):
+                </label>
+                <select
+                  value={selectedDrivePath}
+                  onChange={(e) => setSelectedDrivePath(e.target.value)}
+                  className="w-full bg-slate-900 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
+                >
+                  <option value="">Subir desde mi PC (en bloques de 18 MB)</option>
+                  {driveVideos.map((v) => (
+                    <option key={v.path} value={v.path}>
+                      📂 {v.folder ? `${v.folder}/` : ''}{v.name} ({v.sizeMb} MB)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Opción de Prueba Rápida (5 min) vs Partido Completo */}
+            <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-300 cursor-pointer pt-0.5">
+              <span>
+                <strong>⚡ Prueba rápida (primeros 5 min):</strong> ideal para ver resultados en ~30 segundos antes de analizar el partido entero.
+              </span>
+              <input
+                type="checkbox"
+                checked={quickTestMode}
+                onChange={(e) => setQuickTestMode(e.target.checked)}
+                className="w-4 h-4 accent-cyan-400 shrink-0"
+              />
+            </label>
           </div>
         )}
 

@@ -20,11 +20,22 @@ export interface PlayerAppearanceSummary {
 
 export interface GpuHealthInfo {
   status: string;
+  version?: string;
+  chunkedUpload?: boolean;
+  driveMounted?: boolean;
+  tracker?: string;
   gpu: boolean;
   gpuName?: string;
   vramGb?: number;
   model?: string;
   authRequired?: boolean;
+}
+
+export interface DriveVideoItem {
+  name: string;
+  path: string;
+  folder: string;
+  sizeMb: number;
 }
 
 export interface GpuAnalysisResult {
@@ -181,6 +192,27 @@ export async function checkGpuServerHealth(baseUrl: string, apiToken?: string): 
   return data as GpuHealthInfo;
 }
 
+export async function listDriveVideos(
+  baseUrl: string,
+  apiToken?: string
+): Promise<{ mounted: boolean; videos: DriveVideoItem[] }> {
+  const clean = baseUrl.trim().replace(/\/+$/, '');
+  const headers: Record<string, string> = {};
+  if (apiToken?.trim()) headers['X-API-Key'] = apiToken.trim();
+  const res = await fetch(`${clean}/api/drive/videos`, { headers });
+  if (res.status === 404) {
+    return { mounted: false, videos: [] };
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || `Error HTTP ${res.status} listando Google Drive.`);
+  }
+  return {
+    mounted: Boolean(data.mounted),
+    videos: Array.isArray(data.videos) ? (data.videos as DriveVideoItem[]) : [],
+  };
+}
+
 function uploadWithProgress(
   url: string,
   formData: FormData,
@@ -233,6 +265,7 @@ async function uploadFileChunked(params: {
   homeColor: string;
   awayColor: string;
   attackDirection: AttackDirection;
+  maxSeconds?: number;
   onProgress?: (percent: number, message: string) => void;
 }): Promise<string> {
   const { cleanUrl, headers, file, fileName } = params;
@@ -249,7 +282,7 @@ async function uploadFileChunked(params: {
   if (initRes.status === 404) {
     if (file.size > 90 * 1024 * 1024) {
       throw new Error(
-        'Tu servidor de Google Colab tiene la versión anterior y el vídeo pesa más de 90 MB. En Colab vuelve a ejecutar la Celda 2 y la Celda 3 para activar la subida de vídeos grandes.'
+        'Tu servidor de Google Colab tiene la versión anterior y el vídeo pesa más de 90 MB. En Colab ejecuta todas las celdas de nuevo para actualizarlo.'
       );
     }
     const formData = new FormData();
@@ -260,6 +293,9 @@ async function uploadFileChunked(params: {
     formData.append('away_color', params.awayColor || '#38BDF8');
     formData.append('attack_direction', params.attackDirection || 'left-to-right');
     formData.append('enable_ocr', 'true');
+    if (params.maxSeconds && params.maxSeconds > 0) {
+      formData.append('max_seconds', String(params.maxSeconds));
+    }
 
     const startData = await uploadWithProgress(`${cleanUrl}/api/analyze`, formData, headers, (frac) => {
       const pct = Math.max(2, Math.min(28, Math.round(2 + frac * 26)));
@@ -327,6 +363,9 @@ async function uploadFileChunked(params: {
   finishForm.append('away_color', params.awayColor || '#38BDF8');
   finishForm.append('attack_direction', params.attackDirection || 'left-to-right');
   finishForm.append('enable_ocr', 'true');
+  if (params.maxSeconds && params.maxSeconds > 0) {
+    finishForm.append('max_seconds', String(params.maxSeconds));
+  }
 
   const finRes = await fetch(`${cleanUrl}/api/upload/finish`, {
     method: 'POST',
@@ -340,6 +379,107 @@ async function uploadFileChunked(params: {
   return String(finData.jobId);
 }
 
+async function pollGpuJob(
+  cleanUrl: string,
+  jobId: string,
+  headers: Record<string, string>,
+  basePct: number,
+  onProgress?: (percent: number, message: string) => void
+): Promise<GpuAnalysisResult> {
+  let consecutiveFailures = 0;
+  while (true) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let job: any;
+    try {
+      const pollRes = await fetch(`${cleanUrl}/api/jobs/${jobId}`, { headers });
+      job = await pollRes.json().catch(() => ({}));
+      if (!pollRes.ok) {
+        throw new Error(job.detail || `Error HTTP ${pollRes.status} consultando el estado.`);
+      }
+      consecutiveFailures = 0;
+    } catch (err) {
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= 5) {
+        throw err instanceof Error ? err : new Error('Se perdió la conexión con el servidor GPU.');
+      }
+      continue;
+    }
+
+    const span = 100 - basePct;
+    const gpuPct = Math.round(basePct + Math.max(0, Math.min(1, Number(job.progress || 0))) * span);
+    onProgress?.(Math.min(99, gpuPct), job.message || 'Procesando partido en GPU...');
+
+    if (job.status === 'done') {
+      const raw = job.result || {};
+      onProgress?.(100, '¡Análisis GPU completado!');
+      return {
+        matchTitle: raw.matchTitle,
+        durationSeconds: raw.durationSeconds,
+        events: mapGpuEventsToMatchEvents(raw.events || []),
+        frames: Array.isArray(raw.frames) ? (raw.frames as MatchFrame[]) : [],
+        players: mapGpuPlayers(raw.players || []),
+        playerAppearances: Array.isArray(raw.playerAppearances)
+          ? (raw.playerAppearances as PlayerAppearanceSummary[])
+          : [],
+        teamStats: raw.teamStats,
+        meta: raw.meta,
+        warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
+      };
+    }
+
+    if (job.status === 'error') {
+      throw new Error(job.error || 'El motor GPU devolvió un error al procesar el vídeo.');
+    }
+  }
+}
+
+export async function runGpuDriveAnalysis(params: {
+  drivePath: string;
+  baseUrl: string;
+  apiToken?: string;
+  homeName: string;
+  awayName: string;
+  homeColor: string;
+  awayColor: string;
+  attackDirection: AttackDirection;
+  maxSeconds?: number;
+  onProgress?: (percent: number, message: string) => void;
+}): Promise<GpuAnalysisResult> {
+  const cleanUrl = params.baseUrl.trim().replace(/\/+$/, '');
+  if (!cleanUrl) {
+    throw new Error('Debes pegar la URL del servidor GPU de Google Colab.');
+  }
+  const headers: Record<string, string> = {};
+  if (params.apiToken?.trim()) headers['X-API-Key'] = params.apiToken.trim();
+
+  params.onProgress?.(3, 'Abriendo vídeo directo desde Google Drive en Tesla T4 (0s de subida)...');
+
+  const form = new FormData();
+  form.append('video_path', params.drivePath);
+  form.append('home_name', params.homeName || 'Mi Equipo');
+  form.append('away_name', params.awayName || 'Equipo Rival');
+  form.append('home_color', params.homeColor || '#DC2626');
+  form.append('away_color', params.awayColor || '#38BDF8');
+  form.append('attack_direction', params.attackDirection || 'left-to-right');
+  form.append('enable_ocr', 'true');
+  if (params.maxSeconds && params.maxSeconds > 0) {
+    form.append('max_seconds', String(params.maxSeconds));
+  }
+
+  const res = await fetch(`${cleanUrl}/api/analyze-local`, {
+    method: 'POST',
+    headers,
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.jobId) {
+    throw new Error(data.detail || `Error HTTP ${res.status} al abrir vídeo desde Google Drive.`);
+  }
+
+  params.onProgress?.(5, 'Vídeo abierto desde Drive. Analizando en Tesla T4...');
+  return pollGpuJob(cleanUrl, String(data.jobId), headers, 5, params.onProgress);
+}
+
 export async function runGpuMatchAnalysis(params: {
   file: Blob;
   fileName: string;
@@ -350,6 +490,7 @@ export async function runGpuMatchAnalysis(params: {
   homeColor: string;
   awayColor: string;
   attackDirection: AttackDirection;
+  maxSeconds?: number;
   onProgress?: (percent: number, message: string) => void;
 }): Promise<GpuAnalysisResult> {
   const cleanUrl = params.baseUrl.trim().replace(/\/+$/, '');
@@ -372,53 +513,10 @@ export async function runGpuMatchAnalysis(params: {
     homeColor: params.homeColor,
     awayColor: params.awayColor,
     attackDirection: params.attackDirection,
+    maxSeconds: params.maxSeconds,
     onProgress: params.onProgress,
   });
 
-  params.onProgress?.(30, 'Vídeo recibido en GPU. Cargando YOLOv8 + ByteTrack...');
-
-  let consecutiveFailures = 0;
-  while (true) {
-    await new Promise((r) => setTimeout(r, 2000));
-    let job: any;
-    try {
-      const pollRes = await fetch(`${cleanUrl}/api/jobs/${jobId}`, { headers });
-      job = await pollRes.json().catch(() => ({}));
-      if (!pollRes.ok) {
-        throw new Error(job.detail || `Error HTTP ${pollRes.status} consultando el estado.`);
-      }
-      consecutiveFailures = 0;
-    } catch (err) {
-      consecutiveFailures += 1;
-      if (consecutiveFailures >= 5) {
-        throw err instanceof Error ? err : new Error('Se perdió la conexión con el servidor GPU.');
-      }
-      continue;
-    }
-
-    const gpuPct = Math.round(30 + Math.max(0, Math.min(1, Number(job.progress || 0))) * 70);
-    params.onProgress?.(Math.min(99, gpuPct), job.message || 'Procesando partido en GPU...');
-
-    if (job.status === 'done') {
-      const raw = job.result || {};
-      params.onProgress?.(100, '¡Análisis GPU completado!');
-      return {
-        matchTitle: raw.matchTitle,
-        durationSeconds: raw.durationSeconds,
-        events: mapGpuEventsToMatchEvents(raw.events || []),
-        frames: Array.isArray(raw.frames) ? (raw.frames as MatchFrame[]) : [],
-        players: mapGpuPlayers(raw.players || []),
-        playerAppearances: Array.isArray(raw.playerAppearances)
-          ? (raw.playerAppearances as PlayerAppearanceSummary[])
-          : [],
-        teamStats: raw.teamStats,
-        meta: raw.meta,
-        warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
-      };
-    }
-
-    if (job.status === 'error') {
-      throw new Error(job.error || 'El motor GPU devolvió un error al procesar el vídeo.');
-    }
-  }
+  params.onProgress?.(30, 'Vídeo recibido en GPU. Cargando YOLOv8 + Tracker...');
+  return pollGpuJob(cleanUrl, jobId, headers, 30, params.onProgress);
 }

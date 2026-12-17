@@ -29,7 +29,7 @@ import {
 } from '../../types/events';
 import { MediaSourceMode } from '../VideoPlayer/VideoPlayer';
 import { COLAB_NOTEBOOK_URL } from '../MatchSetup/MatchSetupModal';
-import { checkGpuServerHealth } from '../../engine/gpuAnalysisService';
+import { checkGpuServerHealth, DriveVideoItem, listDriveVideos } from '../../engine/gpuAnalysisService';
 
 interface AiVisionControlBarProps {
   mediaMode: MediaSourceMode;
@@ -65,7 +65,7 @@ interface AiVisionControlBarProps {
   isGpuAnalyzing?: boolean;
   gpuProgress?: number;
   gpuMessage?: string;
-  onRunGpuAnalysis?: (gpuUrl: string) => void;
+  onRunGpuAnalysis?: (gpuUrl: string, options?: { drivePath?: string; maxSeconds?: number }) => void;
   onOpenMatchSetup?: () => void;
 }
 
@@ -114,6 +114,9 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
     return saved;
   });
   const [gpuHealthMsg, setGpuHealthMsg] = useState<string | null>(null);
+  const [driveVideos, setDriveVideos] = useState<DriveVideoItem[]>([]);
+  const [selectedDrivePath, setSelectedDrivePath] = useState<string>('');
+  const [quickTestMode, setQuickTestMode] = useState<boolean>(false);
   const [selectedZone, setSelectedZone] = useState<PitchZone>(activeZone || 'ZONA_2');
   const [teachNote, setTeachNote] = useState('');
   const [teachToast, setTeachToast] = useState<string | null>(null);
@@ -128,11 +131,20 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
     setGpuHealthMsg('⏳ Verificando GPU...');
     try {
       const info = await checkGpuServerHealth(clean);
+      const driveTxt = info.driveMounted ? ' · 📂 Google Drive listo' : '';
       setGpuHealthMsg(
-        `🟢 GPU lista: ${info.gpuName || (info.gpu ? 'NVIDIA CUDA' : 'CPU')}${info.vramGb ? ` (${info.vramGb} GB)` : ''}`
+        `🟢 GPU v${info.version || '2'} lista: ${info.gpuName || (info.gpu ? 'NVIDIA CUDA' : 'CPU')}${info.vramGb ? ` (${info.vramGb} GB)` : ''}${driveTxt}`
       );
+      if (info.driveMounted) {
+        listDriveVideos(clean)
+          .then((d) => setDriveVideos(d.videos))
+          .catch(() => setDriveVideos([]));
+      } else {
+        setDriveVideos([]);
+      }
     } catch {
       setGpuHealthMsg('⚠️ No responde. Revisa que Google Colab siga ejecutándose.');
+      setDriveVideos([]);
     }
   };
 
@@ -454,7 +466,10 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
               onClick={() => {
                 const clean = gpuUrlInput.trim().replace(/\/+$/, '');
                 localStorage.setItem('camilytics_gpu_url', clean);
-                onRunGpuAnalysis(clean);
+                onRunGpuAnalysis(clean, {
+                  drivePath: selectedDrivePath || undefined,
+                  maxSeconds: quickTestMode ? 300 : undefined,
+                });
               }}
               className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 disabled:opacity-40 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5"
             >
@@ -462,6 +477,39 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
               Iniciar Análisis GPU
             </button>
           </div>
+
+          {driveVideos.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 bg-slate-900/90 border border-emerald-500/30 rounded-lg px-2.5 py-2">
+              <span className="text-[11px] font-bold text-emerald-300 whitespace-nowrap">
+                📂 Vídeo desde Google Drive (0s subida):
+              </span>
+              <select
+                value={selectedDrivePath}
+                onChange={(e) => setSelectedDrivePath(e.target.value)}
+                className="flex-1 bg-slate-950 border border-white/15 rounded-md px-2 py-1 text-xs text-white focus:outline-none focus:border-emerald-400"
+              >
+                <option value="">Subir desde mi PC (bloques de 18 MB)</option>
+                {driveVideos.map((v) => (
+                  <option key={v.path} value={v.path}>
+                    {v.folder ? `${v.folder}/` : ''}{v.name} ({v.sizeMb} MB)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <label className="flex items-center justify-between gap-2 text-[11px] text-slate-300 cursor-pointer">
+            <span>
+              <strong>⚡ Prueba rápida (primeros 5 min):</strong> analiza en ~30s para comprobar precisión primero.
+            </span>
+            <input
+              type="checkbox"
+              checked={quickTestMode}
+              onChange={(e) => setQuickTestMode(e.target.checked)}
+              className="w-4 h-4 accent-cyan-400 shrink-0"
+            />
+          </label>
+
           {gpuHealthMsg && <div className="text-[11px] text-cyan-200 font-semibold">{gpuHealthMsg}</div>}
           {isGpuAnalyzing && (
             <div className="text-[11px] text-emerald-300 font-semibold">

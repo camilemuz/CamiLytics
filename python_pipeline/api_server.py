@@ -1,11 +1,7 @@
 """
 Servidor API de CamiLytics AI (FastAPI) para análisis de vídeo con GPU (Google Colab / RunPod / Modal).
-Soporta subida por trozos (/api/upload/init, /chunk, /finish) para superar el límite de 100 MB
-de los túneles gratuitos de Cloudflare y subir partidos completos de varios GB sin cortes.
-
-Arranque:
-    pip install -r requirements-server.txt
-    uvicorn api_server:app --host 0.0.0.0 --port 8000
+- Subida por trozos (/api/upload/init, /chunk, /finish) para vídeos grandes sin límite de 100 MB.
+- Lectura directa desde Google Drive (/api/drive/videos + /api/analyze-local) con 0 segundos de subida.
 """
 
 import os
@@ -21,11 +17,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from main_pipeline import _cuda_available, _gpu_info, process_match_video
 
 API_TOKEN = os.environ.get("CAMILYTICS_TOKEN")
-MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "4000")) * 1024 * 1024
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "4500")) * 1024 * 1024
 DEFAULT_MODEL = os.environ.get("YOLO_MODEL") or ("yolov8m.pt" if _cuda_available() else "yolov8n.pt")
 ALLOWED_EXT = (".mp4", ".mov", ".mkv", ".avi", ".webm")
+DRIVE_ROOTS = ("/content/drive/MyDrive", "/content/drive/Shareddrives")
 
-app = FastAPI(title="CamiLytics AI GPU Engine", version="2.1")
+app = FastAPI(title="CamiLytics AI GPU Engine", version="2.2")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -51,6 +48,17 @@ def _update(job_id: str, **fields):
         _jobs[job_id].update(fields)
 
 
+def _safe_cleanup_temp(path: str):
+    """Borra únicamente carpetas temporales creadas por CamiLytics; jamás toca Google Drive."""
+    try:
+        parent = os.path.abspath(os.path.dirname(path))
+        tmp_root = os.path.abspath(tempfile.gettempdir())
+        if parent.startswith(tmp_root + os.sep) and os.path.basename(parent).startswith("camilytics_"):
+            shutil.rmtree(parent, ignore_errors=True)
+    except Exception:
+        pass
+
+
 def _run_job(
     job_id: str,
     path: str,
@@ -63,6 +71,7 @@ def _run_job(
     attack_direction: str,
     target_fps: int,
     enable_ocr: bool,
+    delete_parent_dir: bool = False,
 ):
     _update(job_id, status="running", message="Iniciando motor GPU...")
     try:
@@ -83,7 +92,8 @@ def _run_job(
     except Exception as exc:  # noqa: BLE001
         _update(job_id, status="error", error=str(exc), message="El análisis GPU falló")
     finally:
-        shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+        if delete_parent_dir:
+            _safe_cleanup_temp(path)
 
 
 def _enqueue_analysis_job(
@@ -97,13 +107,14 @@ def _enqueue_analysis_job(
     attack_direction: str,
     target_fps: int,
     enable_ocr: bool,
+    delete_parent_dir: bool = False,
 ) -> str:
     job_id = uuid.uuid4().hex
     with _lock:
         _jobs[job_id] = {
             "status": "queued",
             "progress": 0.0,
-            "message": "Vídeo recibido en GPU. Preparando análisis...",
+            "message": "Vídeo listo en GPU. Preparando análisis...",
             "result": None,
             "error": None,
         }
@@ -127,8 +138,13 @@ def _enqueue_analysis_job(
         safe_dir,
         safe_fps,
         bool(enable_ocr),
+        bool(delete_parent_dir),
     )
     return job_id
+
+
+def _is_drive_mounted() -> bool:
+    return any(os.path.isdir(r) for r in DRIVE_ROOTS)
 
 
 @app.get("/health")
@@ -136,14 +152,96 @@ def health():
     info = _gpu_info()
     return {
         "status": "ok",
-        "version": "2.1",
+        "version": "2.2",
         "chunkedUpload": True,
+        "driveMounted": _is_drive_mounted(),
+        "tracker": "VelocityIoUTracker",
         "gpu": info["gpu"],
         "gpuName": info["gpuName"],
         "vramGb": info["vramGb"],
         "model": DEFAULT_MODEL,
         "authRequired": bool(API_TOKEN),
     }
+
+
+@app.get("/api/drive/videos", dependencies=[Depends(require_token)])
+def list_drive_videos():
+    """Lista vídeos MP4/MOV/MKV/WEBM dentro de Google Drive montado en Colab."""
+    if not _is_drive_mounted():
+        return {"mounted": False, "videos": []}
+
+    found = []
+    for root_dir in DRIVE_ROOTS:
+        if not os.path.isdir(root_dir):
+            continue
+        base_depth = root_dir.rstrip(os.sep).count(os.sep)
+        for current, dirs, files in os.walk(root_dir):
+            depth = current.rstrip(os.sep).count(os.sep) - base_depth
+            if depth >= 4:
+                dirs[:] = []
+            # Evitar carpetas ocultas o de sistema
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for fname in files:
+                if fname.lower().endswith(ALLOWED_EXT):
+                    full_path = os.path.join(current, fname)
+                    try:
+                        st = os.stat(full_path)
+                        rel_folder = os.path.relpath(current, root_dir)
+                        found.append(
+                            {
+                                "name": fname,
+                                "path": full_path,
+                                "folder": "" if rel_folder == "." else rel_folder,
+                                "sizeMb": round(st.st_size / (1024 * 1024), 1),
+                                "mtime": st.st_mtime,
+                            }
+                        )
+                    except OSError:
+                        continue
+
+    found.sort(key=lambda item: item["mtime"], reverse=True)
+    for item in found:
+        item.pop("mtime", None)
+    return {"mounted": True, "videos": found[:80]}
+
+
+@app.post("/api/analyze-local", dependencies=[Depends(require_token)])
+def analyze_local(
+    video_path: str = Form(...),
+    max_seconds: float = Form(default=None),
+    model: str = Form(default=None),
+    home_name: str = Form(default="Mi Equipo"),
+    away_name: str = Form(default="Equipo Rival"),
+    home_color: str = Form(default="#DC2626"),
+    away_color: str = Form(default="#38BDF8"),
+    attack_direction: str = Form(default="left-to-right"),
+    target_fps: int = Form(default=3),
+    enable_ocr: bool = Form(default=True),
+):
+    """Analiza directamente un vídeo ya ubicado en Google Drive (0 segundos de subida)."""
+    resolved = os.path.abspath(video_path.strip())
+    allowed_prefixes = ("/content/drive/", "/content/")
+    if not any(resolved.startswith(p) for p in allowed_prefixes):
+        raise HTTPException(status_code=400, detail="Ruta no permitida. Usa un vídeo dentro de Google Drive (/content/drive).")
+    if not os.path.isfile(resolved):
+        raise HTTPException(status_code=404, detail="No se encontró el vídeo en Google Drive. Verifica que esté montado.")
+    if not resolved.lower().endswith(ALLOWED_EXT):
+        raise HTTPException(status_code=400, detail="Formato no soportado. Usa MP4, MOV, MKV, AVI o WEBM.")
+
+    job_id = _enqueue_analysis_job(
+        resolved,
+        max_seconds,
+        model,
+        home_name,
+        away_name,
+        home_color,
+        away_color,
+        attack_direction,
+        target_fps,
+        enable_ocr,
+        delete_parent_dir=False,  # JAMÁS borrar archivos del usuario en Google Drive
+    )
+    return {"jobId": job_id}
 
 
 @app.post("/api/upload/init", dependencies=[Depends(require_token)])
@@ -178,7 +276,6 @@ async def upload_chunk(
         info = _uploads.get(upload_id)
         if not info:
             raise HTTPException(status_code=404, detail="Sesión de subida no encontrada.")
-        # Idempotencia si el cliente reintenta el mismo trozo tras micro-corte
         if chunk_index < info["next_chunk"]:
             return {"receivedBytes": info["bytes"], "nextChunk": info["next_chunk"]}
         if chunk_index > info["next_chunk"]:
@@ -226,6 +323,7 @@ def upload_finish(
         attack_direction,
         target_fps,
         enable_ocr,
+        delete_parent_dir=True,
     )
     return {"jobId": job_id}
 
@@ -276,6 +374,7 @@ async def analyze(
         attack_direction,
         target_fps,
         enable_ocr,
+        delete_parent_dir=True,
     )
     return {"jobId": job_id}
 

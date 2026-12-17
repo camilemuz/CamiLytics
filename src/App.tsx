@@ -21,6 +21,7 @@ import { PlayerMomentsBar } from './components/PlayerMoments/PlayerMomentsBar';
 import {
   GpuAnalysisResult,
   PlayerAppearanceSummary,
+  runGpuDriveAnalysis,
   runGpuMatchAnalysis,
 } from './engine/gpuAnalysisService';
 import { MatchLibraryModal } from './components/MatchLibrary/MatchLibraryModal';
@@ -1319,10 +1320,16 @@ export const App: React.FC = () => {
   }, []);
 
   const handleStartGpuAnalysis = useCallback(
-    async (gpuUrl: string, overrideSetup?: MatchSetupValues) => {
+    async (
+      gpuUrl: string,
+      overrideSetup?: MatchSetupValues,
+      extra?: { drivePath?: string; maxSeconds?: number }
+    ) => {
+      const drivePath = extra?.drivePath || overrideSetup?.driveVideoPath;
+      const maxSeconds = extra?.maxSeconds ?? overrideSetup?.maxSeconds;
       const blob = currentVideoBlobRef.current;
-      if (!blob) {
-        setAiError('Primero sube un archivo de vídeo para poder enviarlo a la GPU de Google Colab.');
+      if (!drivePath && !blob) {
+        setAiError('Primero sube un archivo de vídeo o elige uno de Google Drive para enviarlo a la GPU.');
         return;
       }
       const cleanUrl = gpuUrl.trim().replace(/\/+$/, '');
@@ -1330,12 +1337,17 @@ export const App: React.FC = () => {
 
       localStorage.setItem('camilytics_gpu_url', cleanUrl);
       setAiError(null);
-      setGpuJob({ active: true, progress: 2, message: 'Conectando con Google Colab GPU...', error: null });
+      setGpuJob({
+        active: true,
+        progress: 2,
+        message: drivePath
+          ? 'Abriendo vídeo desde Google Drive en Tesla T4 (0s de subida)...'
+          : 'Conectando con Google Colab GPU...',
+        error: null,
+      });
 
       try {
-        const result = await runGpuMatchAnalysis({
-          file: blob,
-          fileName: currentVideoFileNameRef.current || 'partido.mp4',
+        const common = {
           baseUrl: cleanUrl,
           apiToken: localStorage.getItem('camilytics_gpu_token') || undefined,
           homeName: overrideSetup?.homeName || match.homeTeam.name,
@@ -1343,10 +1355,20 @@ export const App: React.FC = () => {
           homeColor: overrideSetup?.homeColor || match.homeTeam.primaryColor,
           awayColor: overrideSetup?.awayColor || match.awayTeam.primaryColor,
           attackDirection: overrideSetup?.attackDirection || trainingProfile.attackDirection,
-          onProgress: (percent, message) => {
+          maxSeconds,
+          onProgress: (percent: number, message: string) => {
             setGpuJob({ active: true, progress: percent, message, error: null });
           },
-        });
+        };
+
+        const result = drivePath
+          ? await runGpuDriveAnalysis({ ...common, drivePath })
+          : await runGpuMatchAnalysis({
+              ...common,
+              file: blob!,
+              fileName: currentVideoFileNameRef.current || 'partido.mp4',
+            });
+
         handleGpuAnalysisComplete(result);
         setGpuJob({ active: false, progress: 100, message: 'Completado', error: null });
       } catch (err) {
@@ -2126,7 +2148,7 @@ export const App: React.FC = () => {
                     isGpuAnalyzing={gpuJob.active}
                     gpuProgress={gpuJob.progress}
                     gpuMessage={gpuJob.message}
-                    onRunGpuAnalysis={(url) => handleStartGpuAnalysis(url)}
+                    onRunGpuAnalysis={(url, opts) => handleStartGpuAnalysis(url, undefined, opts)}
                     onOpenMatchSetup={() => setIsSetupOpen(true)}
                   />
                 )}
