@@ -48,6 +48,8 @@ interface VideoPlayerProps {
   liveStream?: MediaStream | null;
   isPlaying?: boolean;
   playbackRate?: number;
+  volume?: number;
+  isMuted?: boolean;
   onVideoDurationChange?: (duration: number) => void;
   onVideoTimeUpdate?: (time: number) => void;
   videoElementRef?: React.RefObject<HTMLVideoElement | null>;
@@ -88,6 +90,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   liveStream = null,
   isPlaying = true,
   playbackRate = 1.0,
+  volume = 1.0,
+  isMuted = false,
   onVideoDurationChange,
   onVideoTimeUpdate,
   videoElementRef,
@@ -142,6 +146,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       vid.pause();
     }
   }, [isPlaying, playbackRate, mediaMode, videoUrl, resolvedVideoRef]);
+
+  // Sincronizar volumen y silencio del vídeo real
+  useEffect(() => {
+    const vid = resolvedVideoRef.current;
+    if (!vid) return;
+    vid.volume = Math.max(0, Math.min(1, volume));
+    vid.muted = mediaMode === 'live' ? true : isMuted;
+  }, [volume, isMuted, mediaMode, videoUrl, resolvedVideoRef]);
 
   // Sincronizar seek externo (clic en timeline o clip) hacia el <video> real
   useEffect(() => {
@@ -438,7 +450,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           ref={resolvedVideoRef}
           src={mediaMode === 'video' ? videoUrl || undefined : undefined}
           playsInline
-          muted={mediaMode === 'live'}
+          muted={mediaMode === 'live' || isMuted}
           onLoadedMetadata={(e) => {
             const dur = e.currentTarget.duration;
             if (dur && Number.isFinite(dur) && onVideoDurationChange) {

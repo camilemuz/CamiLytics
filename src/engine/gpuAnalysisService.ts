@@ -221,6 +221,125 @@ function uploadWithProgress(
   });
 }
 
+const CHUNK_SIZE_BYTES = 18 * 1024 * 1024; // 18 MB por trozo (siempre bajo el límite de 100 MB de Cloudflare)
+
+async function uploadFileChunked(params: {
+  cleanUrl: string;
+  headers: Record<string, string>;
+  file: Blob;
+  fileName: string;
+  homeName: string;
+  awayName: string;
+  homeColor: string;
+  awayColor: string;
+  attackDirection: AttackDirection;
+  onProgress?: (percent: number, message: string) => void;
+}): Promise<string> {
+  const { cleanUrl, headers, file, fileName } = params;
+  const initForm = new FormData();
+  initForm.append('filename', fileName || 'partido.mp4');
+
+  const initRes = await fetch(`${cleanUrl}/api/upload/init`, {
+    method: 'POST',
+    headers,
+    body: initForm,
+  });
+
+  // Si el Colab aún tiene la versión 2.0 (sin /api/upload/init), usar /api/analyze directo
+  if (initRes.status === 404) {
+    if (file.size > 90 * 1024 * 1024) {
+      throw new Error(
+        'Tu servidor de Google Colab tiene la versión anterior y el vídeo pesa más de 90 MB. En Colab vuelve a ejecutar la Celda 2 y la Celda 3 para activar la subida de vídeos grandes.'
+      );
+    }
+    const formData = new FormData();
+    formData.append('file', file, fileName || 'partido.mp4');
+    formData.append('home_name', params.homeName || 'Mi Equipo');
+    formData.append('away_name', params.awayName || 'Equipo Rival');
+    formData.append('home_color', params.homeColor || '#DC2626');
+    formData.append('away_color', params.awayColor || '#38BDF8');
+    formData.append('attack_direction', params.attackDirection || 'left-to-right');
+    formData.append('enable_ocr', 'true');
+
+    const startData = await uploadWithProgress(`${cleanUrl}/api/analyze`, formData, headers, (frac) => {
+      const pct = Math.max(2, Math.min(28, Math.round(2 + frac * 26)));
+      params.onProgress?.(pct, `Subiendo vídeo a GPU... ${Math.round(frac * 100)}%`);
+    });
+    if (!startData?.jobId) throw new Error(startData?.detail || 'No se recibió jobId del servidor GPU.');
+    return String(startData.jobId);
+  }
+
+  const initData = await initRes.json().catch(() => ({}));
+  if (!initRes.ok || !initData.uploadId) {
+    throw new Error(initData.detail || `Error HTTP ${initRes.status} al iniciar la subida.`);
+  }
+
+  const uploadId = String(initData.uploadId);
+  const totalBytes = file.size;
+  const totalMb = (totalBytes / (1024 * 1024)).toFixed(0);
+  const totalChunks = Math.max(1, Math.ceil(totalBytes / CHUNK_SIZE_BYTES));
+
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * CHUNK_SIZE_BYTES;
+    const end = Math.min(totalBytes, start + CHUNK_SIZE_BYTES);
+    const slice = file.slice(start, end);
+
+    let uploadedOk = false;
+    let lastErr: Error | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const chunkForm = new FormData();
+        chunkForm.append('upload_id', uploadId);
+        chunkForm.append('chunk_index', String(i));
+        chunkForm.append('chunk', slice, `chunk_${i}.bin`);
+
+        await uploadWithProgress(`${cleanUrl}/api/upload/chunk`, chunkForm, headers, (chunkFrac) => {
+          const sentBytes = start + (end - start) * chunkFrac;
+          const overallFrac = totalBytes > 0 ? sentBytes / totalBytes : 1;
+          const sentMb = (sentBytes / (1024 * 1024)).toFixed(0);
+          const pct = Math.max(2, Math.min(28, Math.round(2 + overallFrac * 26)));
+          params.onProgress?.(
+            pct,
+            `Subiendo vídeo a GPU... ${sentMb} MB / ${totalMb} MB (${Math.round(overallFrac * 100)}%)`
+          );
+        });
+        uploadedOk = true;
+        break;
+      } catch (err) {
+        lastErr = err instanceof Error ? err : new Error('Fallo de red subiendo bloque.');
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        }
+      }
+    }
+    if (!uploadedOk) {
+      throw lastErr || new Error('No se pudo completar la subida del vídeo al servidor GPU.');
+    }
+  }
+
+  params.onProgress?.(29, 'Vídeo subido al 100%. Arrancando YOLOv8 en GPU...');
+
+  const finishForm = new FormData();
+  finishForm.append('upload_id', uploadId);
+  finishForm.append('home_name', params.homeName || 'Mi Equipo');
+  finishForm.append('away_name', params.awayName || 'Equipo Rival');
+  finishForm.append('home_color', params.homeColor || '#DC2626');
+  finishForm.append('away_color', params.awayColor || '#38BDF8');
+  finishForm.append('attack_direction', params.attackDirection || 'left-to-right');
+  finishForm.append('enable_ocr', 'true');
+
+  const finRes = await fetch(`${cleanUrl}/api/upload/finish`, {
+    method: 'POST',
+    headers,
+    body: finishForm,
+  });
+  const finData = await finRes.json().catch(() => ({}));
+  if (!finRes.ok || !finData.jobId) {
+    throw new Error(finData.detail || `Error HTTP ${finRes.status} al iniciar el motor GPU.`);
+  }
+  return String(finData.jobId);
+}
+
 export async function runGpuMatchAnalysis(params: {
   file: Blob;
   fileName: string;
@@ -241,32 +360,21 @@ export async function runGpuMatchAnalysis(params: {
   const headers: Record<string, string> = {};
   if (params.apiToken?.trim()) headers['X-API-Key'] = params.apiToken.trim();
 
-  params.onProgress?.(2, 'Subiendo vídeo al servidor GPU (Google Colab)...');
+  params.onProgress?.(2, 'Conectando y preparando subida al servidor GPU (Google Colab)...');
 
-  const formData = new FormData();
-  formData.append('file', params.file, params.fileName || 'partido.mp4');
-  formData.append('home_name', params.homeName || 'Mi Equipo');
-  formData.append('away_name', params.awayName || 'Equipo Rival');
-  formData.append('home_color', params.homeColor || '#DC2626');
-  formData.append('away_color', params.awayColor || '#38BDF8');
-  formData.append('attack_direction', params.attackDirection || 'left-to-right');
-  formData.append('enable_ocr', 'true');
-
-  const startData = await uploadWithProgress(
-    `${cleanUrl}/api/analyze`,
-    formData,
+  const jobId = await uploadFileChunked({
+    cleanUrl,
     headers,
-    (frac) => {
-      const pct = Math.max(2, Math.min(28, Math.round(2 + frac * 26)));
-      params.onProgress?.(pct, `Subiendo vídeo a GPU... ${Math.round(frac * 100)}%`);
-    }
-  );
+    file: params.file,
+    fileName: params.fileName,
+    homeName: params.homeName,
+    awayName: params.awayName,
+    homeColor: params.homeColor,
+    awayColor: params.awayColor,
+    attackDirection: params.attackDirection,
+    onProgress: params.onProgress,
+  });
 
-  if (!startData?.jobId) {
-    throw new Error(startData?.detail || 'El servidor GPU no devolvió un ID de trabajo válido.');
-  }
-
-  const jobId = String(startData.jobId);
   params.onProgress?.(30, 'Vídeo recibido en GPU. Cargando YOLOv8 + ByteTrack...');
 
   let consecutiveFailures = 0;

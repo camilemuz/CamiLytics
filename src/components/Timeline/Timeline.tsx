@@ -7,7 +7,10 @@ import {
   RotateCcw, 
   Gauge, 
   Sparkles,
-  } from 'lucide-react';
+  Volume2,
+  Volume1,
+  VolumeX,
+} from 'lucide-react';
 import { MatchEvent } from '../../types/events';
 
 interface TimelineProps {
@@ -19,6 +22,10 @@ interface TimelineProps {
   onStepFrame: (direction: 'prev' | 'next') => void;
   playbackRate: number;
   onChangePlaybackRate: (rate: number) => void;
+  volume?: number;
+  isMuted?: boolean;
+  onChangeVolume?: (volume: number) => void;
+  onToggleMute?: () => void;
   events: MatchEvent[];
   onSelectEvent: (event: MatchEvent) => void;
 }
@@ -32,6 +39,10 @@ export const Timeline: React.FC<TimelineProps> = ({
   onStepFrame,
   playbackRate,
   onChangePlaybackRate,
+  volume = 1,
+  isMuted = false,
+  onChangeVolume,
+  onToggleMute,
   events,
   onSelectEvent
 }) => {
@@ -116,22 +127,57 @@ export const Timeline: React.FC<TimelineProps> = ({
           <span className="text-slate-400">{formatTime(duration)}</span>
         </div>
 
-        {/* Right: Playback Speed Selector */}
-        <div className="flex items-center gap-1 bg-slate-950/60 px-2 py-1 rounded-xl border border-slate-800 text-xs sm:text-sm overflow-x-auto max-w-full scrollbar-none">
-          <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          {[0.25, 0.5, 1.0, 1.5, 2.0].map((rate) => (
-            <button
-              key={rate}
-              onClick={() => onChangePlaybackRate(rate)}
-              className={`px-1.5 py-0.5 rounded font-mono text-[11px] sm:text-xs font-semibold transition-all shrink-0 ${
-                playbackRate === rate
-                  ? 'bg-emerald-500 text-slate-950 font-bold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {rate}x
-            </button>
-          ))}
+        {/* Right: Volume Control + Playback Speed Selector */}
+        <div className="flex flex-wrap items-center gap-2">
+          {onChangeVolume && onToggleMute && (
+            <div className="flex items-center gap-1.5 bg-slate-950/60 px-2.5 py-1 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={isMuted || volume === 0 ? 'Activar sonido' : 'Silenciar vídeo'}
+                title={isMuted || volume === 0 ? 'Activar sonido (M)' : 'Silenciar (M)'}
+                className="text-slate-300 hover:text-emerald-400 transition-colors"
+              >
+                {isMuted || volume === 0 ? (
+                  <VolumeX className="w-4 h-4 text-rose-400" />
+                ) : volume < 0.5 ? (
+                  <Volume1 className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-emerald-400" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isMuted ? 0 : volume}
+                onChange={(e) => onChangeVolume(Number(e.target.value))}
+                aria-label="Volumen del vídeo"
+                className="w-16 sm:w-20 accent-emerald-400 cursor-pointer"
+              />
+              <span className="text-[10px] font-mono text-slate-400 w-7 text-right tabular-nums">
+                {Math.round((isMuted ? 0 : volume) * 100)}%
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1 bg-slate-950/60 px-2 py-1 rounded-xl border border-slate-800 text-xs sm:text-sm overflow-x-auto max-w-full scrollbar-none">
+            <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            {[0.25, 0.5, 1.0, 1.5, 2.0].map((rate) => (
+              <button
+                key={rate}
+                onClick={() => onChangePlaybackRate(rate)}
+                className={`px-1.5 py-0.5 rounded font-mono text-[11px] sm:text-xs font-semibold transition-all shrink-0 ${
+                  playbackRate === rate
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {rate}x
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

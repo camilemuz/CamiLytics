@@ -106,9 +106,13 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
 }) => {
   const [showQuickTeach, setShowQuickTeach] = useState(false);
   const [showGpuDrawer, setShowGpuDrawer] = useState(false);
-  const [gpuUrlInput, setGpuUrlInput] = useState<string>(
-    () => localStorage.getItem('camilytics_gpu_url') || ''
-  );
+  const [gpuUrlInput, setGpuUrlInput] = useState<string>(() => {
+    const saved = (localStorage.getItem('camilytics_gpu_url') || '').trim();
+    if (/^http:\/\/(localhost|127\.0\.0\.1)/i.test(saved) && window.location.hostname !== 'localhost') {
+      return '';
+    }
+    return saved;
+  });
   const [gpuHealthMsg, setGpuHealthMsg] = useState<string | null>(null);
   const [selectedZone, setSelectedZone] = useState<PitchZone>(activeZone || 'ZONA_2');
   const [teachNote, setTeachNote] = useState('');

@@ -97,6 +97,20 @@ export const App: React.FC = () => {
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
+  const [volume, setVolume] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('camilytics_volume'));
+    return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 1.0;
+  });
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const handleChangeVolume = useCallback((nextVol: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVol));
+    setVolume(clamped);
+    setIsMuted(clamped === 0);
+    localStorage.setItem('camilytics_volume', String(clamped));
+  }, []);
+  const handleToggleMute = useCallback(() => {
+    setIsMuted((prev) => !prev);
+  }, []);
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyzer');
   const [showTelestratorPanel, setShowTelestratorPanel] = useState<boolean>(false);
   const [showAiVisionPanel, setShowAiVisionPanel] = useState<boolean>(false);
@@ -905,6 +919,9 @@ export const App: React.FC = () => {
       } else if (e.key.toLowerCase() === 'h') {
         e.preventDefault();
         setIsHalftimeOpen((prev) => !prev);
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setIsMuted((prev) => !prev);
       } else if (e.key.toLowerCase() === 'q') {
         setActiveZone('ZONA_1');
         showQuickToast('Zona activa: Zona 1 (Inicial)');
@@ -1722,8 +1739,10 @@ export const App: React.FC = () => {
                 mediaMode={mediaMode}
                 videoUrl={uploadedVideoUrl}
                 liveStream={liveStream}
-                isPlaying={isPlaying}
+                isPlaying={isPlaying && !isSetupOpen}
                 playbackRate={playbackRate}
+                volume={volume}
+                isMuted={isMuted}
                 onVideoDurationChange={(dur) =>
                   setMatch((prev) => ({ ...prev, durationSeconds: dur }))
                 }
@@ -1769,6 +1788,41 @@ export const App: React.FC = () => {
             </div>
           ) : (
             <div className="flex flex-col gap-3 flex-1">
+              {/* Banner superior súper visible del estado de GPU (subida por bloques + progreso IA) */}
+              {gpuJob.active && (
+                <div className="bg-gradient-to-r from-cyan-950/90 to-emerald-950/80 border border-cyan-400/50 rounded-xl px-4 py-3 flex flex-col gap-2 shadow-xl">
+                  <div className="flex items-center justify-between gap-3 text-xs sm:text-sm font-extrabold text-cyan-100">
+                    <span className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping shrink-0" />
+                      <span>⚡ {gpuJob.message || 'Procesando partido en GPU (Google Colab)...'}</span>
+                    </span>
+                    <span className="font-mono text-cyan-300 text-sm">{gpuJob.progress}%</span>
+                  </div>
+                  <div className="h-2.5 bg-slate-950/90 rounded-full overflow-hidden border border-white/10">
+                    <div
+                      className="h-full bg-gradient-to-r from-cyan-400 via-emerald-400 to-teal-300 transition-all duration-300"
+                      style={{ width: `${gpuJob.progress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {gpuJob.error && !gpuJob.active && (
+                <div className="bg-rose-950/75 border border-rose-500/45 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200">
+                  <span>⚠️ <strong>GPU Colab:</strong> {gpuJob.error}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGpuJob((g) => ({ ...g, error: null }));
+                      setShowAiVisionPanel(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-100 font-bold"
+                  >
+                    Configurar GPU
+                  </button>
+                </div>
+              )}
+
               {/* Broadcast Match Strip (Marcador + Posesión + xG + Eventos) */}
               <div className="bg-[#111622] border border-white/10 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
                 <div className="flex items-center gap-3 min-w-0">
@@ -1863,6 +1917,8 @@ export const App: React.FC = () => {
                     liveStream={liveStream}
                     isPlaying={isPlaying && !isSetupOpen}
                     playbackRate={playbackRate}
+                    volume={volume}
+                    isMuted={isMuted}
                     onVideoDurationChange={(dur) =>
                       setMatch((prev) => ({ ...prev, durationSeconds: dur }))
                     }
@@ -1939,6 +1995,10 @@ export const App: React.FC = () => {
                   }}
                   playbackRate={playbackRate}
                   onChangePlaybackRate={setPlaybackRate}
+                  volume={volume}
+                  isMuted={isMuted}
+                  onChangeVolume={handleChangeVolume}
+                  onToggleMute={handleToggleMute}
                   events={match.events}
                   onSelectEvent={handlePlayClip}
                 />
@@ -2213,8 +2273,10 @@ export const App: React.FC = () => {
                 mediaMode={mediaMode}
                 videoUrl={uploadedVideoUrl}
                 liveStream={liveStream}
-                isPlaying={isPlaying}
+                isPlaying={isPlaying && !isSetupOpen}
                 playbackRate={playbackRate}
+                volume={volume}
+                isMuted={isMuted}
                 onVideoDurationChange={(dur) =>
                   setMatch((prev) => ({ ...prev, durationSeconds: dur }))
                 }
@@ -2249,6 +2311,10 @@ export const App: React.FC = () => {
                 }}
                 playbackRate={playbackRate}
                 onChangePlaybackRate={setPlaybackRate}
+                volume={volume}
+                isMuted={isMuted}
+                onChangeVolume={handleChangeVolume}
+                onToggleMute={handleToggleMute}
                 events={match.events}
                 onSelectEvent={handlePlayClip}
               />

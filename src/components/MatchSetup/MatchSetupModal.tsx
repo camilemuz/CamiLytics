@@ -9,6 +9,8 @@ import {
   Play,
   Rewind,
   Sparkles,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from 'lucide-react';
@@ -124,6 +126,20 @@ const ColorPicker: React.FC<{ value: string; onChange: (hex: string) => void; la
   </div>
 );
 
+function getSavedGpuUrl(): string {
+  const saved = (localStorage.getItem('camilytics_gpu_url') || '').trim();
+  if (
+    saved &&
+    /^http:\/\/(localhost|127\.0\.0\.1)/i.test(saved) &&
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    return '';
+  }
+  return saved;
+}
+
 export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   isOpen,
   initial,
@@ -135,9 +151,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   onSkip,
 }) => {
   const [values, setValues] = useState<MatchSetupValues>(initial);
-  const [gpuUrl, setGpuUrl] = useState<string>(
-    () => localStorage.getItem('camilytics_gpu_url') || ''
-  );
+  const [gpuUrl, setGpuUrl] = useState<string>(() => getSavedGpuUrl());
   const [gpuStatus, setGpuStatus] = useState<{
     state: 'idle' | 'checking' | 'ok' | 'error';
     text: string;
@@ -146,6 +160,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   // Mini reproductor de vista previa dentro del modal
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState<boolean>(false);
+  const [previewMuted, setPreviewMuted] = useState<boolean>(true);
   const [previewTime, setPreviewTime] = useState<number>(0);
   const [previewDuration, setPreviewDuration] = useState<number>(0);
 
@@ -168,7 +183,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
         homeName: isDefaultHome && guessed.home ? guessed.home : initial.homeName,
         awayName: isDefaultAway && guessed.away ? guessed.away : initial.awayName,
       });
-      setGpuUrl(localStorage.getItem('camilytics_gpu_url') || '');
+      setGpuUrl(getSavedGpuUrl());
       setGpuStatus({ state: 'idle', text: '' });
       setPreviewPlaying(false);
       setPreviewTime(0);
@@ -261,7 +276,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
       className="fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
     >
       <div className="w-full max-w-2xl bg-[#111622] border border-white/10 rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[94vh] overflow-y-auto flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-3 shrink-0">
           <div>
             <h2 className="text-lg font-extrabold text-white">Antes de analizar, cuéntame del partido</h2>
             <p className="text-xs text-zinc-400 mt-0.5">
@@ -280,19 +295,18 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
 
         {/* Vista previa interactiva del vídeo para ver dónde empieza el equipo */}
         {(videoUrl || liveStream) && (
-          <div className="rounded-xl border border-white/10 bg-black/70 overflow-hidden">
-            <div className="relative aspect-video max-h-56 w-full bg-black flex items-center justify-center">
+          <div className="shrink-0 rounded-xl border border-white/15 bg-black overflow-hidden shadow-lg">
+            <div className="relative h-48 sm:h-60 w-full bg-black flex items-center justify-center">
               <video
                 ref={previewVideoRef}
                 src={videoUrl || undefined}
-                muted
+                muted={previewMuted}
                 playsInline
-                preload="metadata"
+                preload="auto"
                 onLoadedMetadata={(e) => {
                   const vid = e.currentTarget;
                   if (Number.isFinite(vid.duration) && vid.duration > 0) {
                     setPreviewDuration(vid.duration);
-                    // Adelantar unos segundos si el video es largo para mostrar cancha real en vez de pantalla negra
                     const initialSeek = vid.duration > 120 ? 30 : Math.min(3, vid.duration * 0.1);
                     vid.currentTime = initialSeek;
                     setPreviewTime(initialSeek);
@@ -301,16 +315,16 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 onTimeUpdate={(e) => setPreviewTime(e.currentTarget.currentTime)}
                 onPlay={() => setPreviewPlaying(true)}
                 onPause={() => setPreviewPlaying(false)}
-                className="w-full h-full object-contain"
+                className="w-full h-full object-contain bg-black"
               />
               {/* Indicadores Izquierda / Derecha sobre la vista previa */}
-              <div className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded bg-black/65 border border-white/15 text-[10px] font-bold text-white">
+              <div className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 border border-white/20 text-[10px] font-bold text-white">
                 ← LADO IZQUIERDO
               </div>
-              <div className="pointer-events-none absolute top-2 right-2 px-2 py-0.5 rounded bg-black/65 border border-white/15 text-[10px] font-bold text-white">
+              <div className="pointer-events-none absolute top-2 right-2 px-2 py-0.5 rounded bg-black/75 border border-white/20 text-[10px] font-bold text-white">
                 LADO DERECHO →
               </div>
-              <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-emerald-500/85 text-slate-950 text-[10px] font-extrabold shadow">
+              <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-emerald-500/90 text-slate-950 text-[10px] font-extrabold shadow whitespace-nowrap">
                 {values.attackDirection === 'left-to-right'
                   ? `${values.homeName || 'Mi equipo'} empieza a la IZQUIERDA y ataca →`
                   : `${values.homeName || 'Mi equipo'} empieza a la DERECHA y ataca ←`}
@@ -326,6 +340,14 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 >
                   {previewPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   {previewPlaying ? 'Pausar' : 'Ver'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMuted((m) => !m)}
+                  title={previewMuted ? 'Activar sonido' : 'Silenciar'}
+                  className="p-1.5 rounded-lg bg-white/5 border border-white/10 text-zinc-300 hover:text-white"
+                >
+                  {previewMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
                 </button>
                 <button
                   type="button"
@@ -360,7 +382,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                     setPreviewTime(next);
                   }}
                   aria-label="Adelantar vista previa del vídeo"
-                  className="flex-1 min-w-[110px] accent-emerald-400 cursor-pointer"
+                  className="flex-1 min-w-[100px] accent-emerald-400 cursor-pointer"
                 />
                 <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
                   {formatPreviewTime(previewTime)} / {formatPreviewTime(previewDuration)}
@@ -371,7 +393,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
         )}
 
         {/* Equipos y colores en 2 columnas en desktop */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 flex flex-col gap-3">
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">Mi equipo</span>
             <input
@@ -408,7 +430,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
         </div>
 
         {/* Dirección de ataque */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
           <div>
             <div className="text-xs font-bold text-white">¿Hacia dónde ataca mi equipo (1er tiempo)?</div>
             <div className="text-[11px] text-zinc-400">
@@ -432,7 +454,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
 
         {/* Conexión directa con GPU Gratis (Google Colab) */}
         {canRunGpu && (
-          <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5 flex flex-col gap-2.5">
+          <div className="shrink-0 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Cpu className="w-4 h-4 text-cyan-400 shrink-0" />
@@ -497,7 +519,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
           </div>
         )}
 
-        <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end pt-1">
+        <div className="shrink-0 flex flex-col-reverse sm:flex-row gap-2 sm:justify-end pt-1">
           <button
             type="button"
             onClick={onSkip}

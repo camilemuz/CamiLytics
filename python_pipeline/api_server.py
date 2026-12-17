@@ -1,5 +1,7 @@
 """
 Servidor API de CamiLytics AI (FastAPI) para análisis de vídeo con GPU (Google Colab / RunPod / Modal).
+Soporta subida por trozos (/api/upload/init, /chunk, /finish) para superar el límite de 100 MB
+de los túneles gratuitos de Cloudflare y subir partidos completos de varios GB sin cortes.
 
 Arranque:
     pip install -r requirements-server.txt
@@ -23,7 +25,7 @@ MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "4000")) * 1024 * 1024
 DEFAULT_MODEL = os.environ.get("YOLO_MODEL") or ("yolov8m.pt" if _cuda_available() else "yolov8n.pt")
 ALLOWED_EXT = (".mp4", ".mov", ".mkv", ".avi", ".webm")
 
-app = FastAPI(title="CamiLytics AI GPU Engine", version="2.0")
+app = FastAPI(title="CamiLytics AI GPU Engine", version="2.1")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -35,6 +37,7 @@ app.add_middleware(
 # Un solo trabajo pesado a la vez para no saturar la VRAM de la GPU
 _executor = ThreadPoolExecutor(max_workers=1)
 _jobs = {}
+_uploads = {}
 _lock = threading.Lock()
 
 
@@ -83,17 +86,148 @@ def _run_job(
         shutil.rmtree(os.path.dirname(path), ignore_errors=True)
 
 
+def _enqueue_analysis_job(
+    path: str,
+    max_seconds,
+    model: str,
+    home_name: str,
+    away_name: str,
+    home_color: str,
+    away_color: str,
+    attack_direction: str,
+    target_fps: int,
+    enable_ocr: bool,
+) -> str:
+    job_id = uuid.uuid4().hex
+    with _lock:
+        _jobs[job_id] = {
+            "status": "queued",
+            "progress": 0.0,
+            "message": "Vídeo recibido en GPU. Preparando análisis...",
+            "result": None,
+            "error": None,
+        }
+    chosen_model = (
+        model
+        if model in ("yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt")
+        else DEFAULT_MODEL
+    )
+    safe_fps = max(1, min(6, int(target_fps or 3)))
+    safe_dir = "right-to-left" if attack_direction == "right-to-left" else "left-to-right"
+    _executor.submit(
+        _run_job,
+        job_id,
+        path,
+        max_seconds,
+        chosen_model,
+        home_name,
+        away_name,
+        home_color,
+        away_color,
+        safe_dir,
+        safe_fps,
+        bool(enable_ocr),
+    )
+    return job_id
+
+
 @app.get("/health")
 def health():
     info = _gpu_info()
     return {
         "status": "ok",
+        "version": "2.1",
+        "chunkedUpload": True,
         "gpu": info["gpu"],
         "gpuName": info["gpuName"],
         "vramGb": info["vramGb"],
         "model": DEFAULT_MODEL,
         "authRequired": bool(API_TOKEN),
     }
+
+
+@app.post("/api/upload/init", dependencies=[Depends(require_token)])
+def upload_init(filename: str = Form(default="partido.mp4")):
+    name = (filename or "partido.mp4").lower()
+    ext = os.path.splitext(name)[1]
+    if ext not in ALLOWED_EXT:
+        raise HTTPException(status_code=400, detail="Formato no soportado. Usa MP4, MOV, MKV, AVI o WEBM.")
+
+    upload_id = uuid.uuid4().hex
+    tmp_dir = tempfile.mkdtemp(prefix="camilytics_up_")
+    path = os.path.join(tmp_dir, "input" + ext)
+    open(path, "wb").close()
+    with _lock:
+        _uploads[upload_id] = {"dir": tmp_dir, "path": path, "bytes": 0, "next_chunk": 0}
+    return {"uploadId": upload_id}
+
+
+@app.post("/api/upload/chunk", dependencies=[Depends(require_token)])
+async def upload_chunk(
+    upload_id: str = Form(...),
+    chunk_index: int = Form(...),
+    chunk: UploadFile = File(...),
+):
+    with _lock:
+        info = _uploads.get(upload_id)
+    if not info:
+        raise HTTPException(status_code=404, detail="Sesión de subida no encontrada o expirada.")
+
+    data = await chunk.read()
+    with _lock:
+        info = _uploads.get(upload_id)
+        if not info:
+            raise HTTPException(status_code=404, detail="Sesión de subida no encontrada.")
+        # Idempotencia si el cliente reintenta el mismo trozo tras micro-corte
+        if chunk_index < info["next_chunk"]:
+            return {"receivedBytes": info["bytes"], "nextChunk": info["next_chunk"]}
+        if chunk_index > info["next_chunk"]:
+            raise HTTPException(status_code=409, detail="Trozo fuera de orden.")
+        if info["bytes"] + len(data) > MAX_UPLOAD_BYTES:
+            shutil.rmtree(info["dir"], ignore_errors=True)
+            _uploads.pop(upload_id, None)
+            raise HTTPException(
+                status_code=413,
+                detail="El vídeo supera el límite de {} MB.".format(MAX_UPLOAD_BYTES // (1024 * 1024)),
+            )
+        with open(info["path"], "ab") as out:
+            out.write(data)
+        info["bytes"] += len(data)
+        info["next_chunk"] += 1
+        return {"receivedBytes": info["bytes"], "nextChunk": info["next_chunk"]}
+
+
+@app.post("/api/upload/finish", dependencies=[Depends(require_token)])
+def upload_finish(
+    upload_id: str = Form(...),
+    max_seconds: float = Form(default=None),
+    model: str = Form(default=None),
+    home_name: str = Form(default="Mi Equipo"),
+    away_name: str = Form(default="Equipo Rival"),
+    home_color: str = Form(default="#DC2626"),
+    away_color: str = Form(default="#38BDF8"),
+    attack_direction: str = Form(default="left-to-right"),
+    target_fps: int = Form(default=3),
+    enable_ocr: bool = Form(default=True),
+):
+    with _lock:
+        info = _uploads.pop(upload_id, None)
+    if not info or not os.path.exists(info["path"]):
+        raise HTTPException(status_code=404, detail="No se encontró el archivo subido.")
+
+    job_id = _enqueue_analysis_job(
+        info["path"],
+        max_seconds,
+        model,
+        home_name,
+        away_name,
+        home_color,
+        away_color,
+        attack_direction,
+        target_fps,
+        enable_ocr,
+    )
+    return {"jobId": job_id}
 
 
 @app.post("/api/analyze", dependencies=[Depends(require_token)])
@@ -131,35 +265,17 @@ async def analyze(
                 )
             out.write(chunk)
 
-    job_id = uuid.uuid4().hex
-    with _lock:
-        _jobs[job_id] = {
-            "status": "queued",
-            "progress": 0.0,
-            "message": "Vídeo recibido en GPU. Preparando análisis...",
-            "result": None,
-            "error": None,
-        }
-    chosen_model = (
-        model
-        if model in ("yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt")
-        else DEFAULT_MODEL
-    )
-    safe_fps = max(1, min(6, int(target_fps or 3)))
-    safe_dir = "right-to-left" if attack_direction == "right-to-left" else "left-to-right"
-    _executor.submit(
-        _run_job,
-        job_id,
+    job_id = _enqueue_analysis_job(
         path,
         max_seconds,
-        chosen_model,
+        model,
         home_name,
         away_name,
         home_color,
         away_color,
-        safe_dir,
-        safe_fps,
-        bool(enable_ocr),
+        attack_direction,
+        target_fps,
+        enable_ocr,
     )
     return {"jobId": job_id}
 
