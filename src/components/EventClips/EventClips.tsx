@@ -58,6 +58,7 @@ export const EventClips: React.FC<EventClipsProps> = ({
   onAddClipToPlaylist,
 }) => {
   const [filterType, setFilterType] = useState<string>('ALL');
+  const [filterPlayer, setFilterPlayer] = useState<string>('ALL');
   const [filterZone, setFilterZone] = useState<'ALL' | PitchZone>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -165,6 +166,13 @@ export const EventClips: React.FC<EventClipsProps> = ({
       return false;
     }
 
+    if (filterPlayer !== 'ALL') {
+      const num = evt.primaryPlayerNumber != null ? `num:${evt.primaryPlayerNumber}` : '';
+      if (evt.primaryPlayerId !== filterPlayer && num !== filterPlayer) {
+        return false;
+      }
+    }
+
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       return (
@@ -176,6 +184,22 @@ export const EventClips: React.FC<EventClipsProps> = ({
     }
     return true;
   });
+
+  const playerFilterOptions = (() => {
+    const map = new Map<string, string>();
+    for (const p of players) {
+      map.set(p.id, `#${p.number} ${p.name}`);
+    }
+    for (const e of visibleEvents) {
+      if (e.primaryPlayerNumber != null) {
+        const key = `num:${e.primaryPlayerNumber}`;
+        if (!map.has(key) && !(e.primaryPlayerId && map.has(e.primaryPlayerId))) {
+          map.set(key, e.primaryPlayerName || `Jugador #${e.primaryPlayerNumber}`);
+        }
+      }
+    }
+    return Array.from(map.entries());
+  })();
 
   const openEditor = (evt: MatchEvent, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -223,6 +247,28 @@ export const EventClips: React.FC<EventClipsProps> = ({
             placeholder="Buscar mal pase, centro, jugador, zona..."
             className="w-full bg-slate-950/80 border border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
           />
+        </div>
+
+        {/* Selector de jugador: muestra TODAS sus apariciones */}
+        <div className="flex items-center gap-2">
+          <select
+            aria-label="Filtrar clips por jugador"
+            value={filterPlayer}
+            onChange={(e) => setFilterPlayer(e.target.value)}
+            className="flex-1 bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+          >
+            <option value="ALL">Todos los jugadores</option>
+            {playerFilterOptions.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {filterPlayer !== 'ALL' && (
+            <span className="text-[11px] font-mono font-bold px-2 py-1 rounded-lg bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 whitespace-nowrap">
+              {filteredEvents.length} apariciones
+            </span>
+          )}
         </div>
 
         {/* Category Filter Tabs */}

@@ -16,6 +16,7 @@ import { VideoUploader } from './components/VideoUploader/VideoUploader';
 import { ExportModal } from './components/ExportModal/ExportModal';
 import { PlayerComparisonModal } from './components/PlayerComparison/PlayerComparisonModal';
 import { TeamSettingsModal } from './components/TeamSettings/TeamSettingsModal';
+import { MatchSetupModal } from './components/MatchSetup/MatchSetupModal';
 import { MatchLibraryModal } from './components/MatchLibrary/MatchLibraryModal';
 import { HalftimeExpressModal } from './components/HalftimeExpress/HalftimeExpressModal';
 import { TouchlinePanel } from './components/TouchlineMode/TouchlinePanel';
@@ -153,6 +154,8 @@ export const App: React.FC = () => {
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
   const [isTeamSettingsOpen, setIsTeamSettingsOpen] = useState<boolean>(false);
+  const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
+  const [setupSourceLabel, setSetupSourceLabel] = useState<string>('');
   const [isLibraryOpen, setIsLibraryOpen] = useState<boolean>(false);
   const [isHalftimeOpen, setIsHalftimeOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
@@ -690,10 +693,10 @@ export const App: React.FC = () => {
     setIsScanningVideo(true);
     setAiError(null);
 
-    // Ventanas de 5 segundos (hasta 24 ventanas para mantener el escaneo ágil en vídeos largos)
-    const maxWindows = 24;
-    const windowSize = 5;
-    const step = Math.max(windowSize, Math.ceil(totalDur / maxWindows));
+    // Cobertura REAL del partido: ventanas de 6s cada ~20s (hasta 320 ventanas) para no perder goles ni jugadas
+    const maxWindows = 320;
+    const windowSize = 6;
+    const step = Math.max(windowSize + 4, Math.ceil(totalDur / maxWindows));
     const starts: number[] = [];
     for (let t = 0; t < totalDur; t += step) {
       starts.push(t);
@@ -1224,6 +1227,8 @@ export const App: React.FC = () => {
         videoUrl: objectUrl,
         events: [],
       }));
+      setSetupSourceLabel(`vídeo "${file.name}"`);
+      setIsSetupOpen(true);
     },
     [liveStream, uploadedVideoUrl]
   );
@@ -1289,6 +1294,8 @@ export const App: React.FC = () => {
         durationSeconds: 60,
         events: [],
       }));
+      setSetupSourceLabel('transmisión en vivo');
+      setIsSetupOpen(true);
 
       if (options?.autoRecord !== false) {
         startStreamRecording(stream);
@@ -2225,6 +2232,31 @@ export const App: React.FC = () => {
         currentTime={currentTime}
         telestratorElements={telestratorElements}
         videoUrl={uploadedVideoUrl}
+      />
+
+      <MatchSetupModal
+        isOpen={isSetupOpen}
+        sourceLabel={setupSourceLabel}
+        initial={{
+          homeName: match.homeTeam.name,
+          homeColor: match.homeTeam.primaryColor,
+          awayName: match.awayTeam.name,
+          awayColor: match.awayTeam.primaryColor,
+          attackDirection: trainingProfile.attackDirection,
+        }}
+        onSkip={() => setIsSetupOpen(false)}
+        onConfirm={(v) => {
+          setMatch((prev) => ({
+            ...prev,
+            homeTeam: { ...prev.homeTeam, name: v.homeName, primaryColor: v.homeColor },
+            awayTeam: { ...prev.awayTeam, name: v.awayName, primaryColor: v.awayColor },
+          }));
+          updateTrainingProfile((prev) => ({ ...prev, attackDirection: v.attackDirection }));
+          liveTrackerRef.current?.reset();
+          setIsSetupOpen(false);
+          setSaveStatusMessage(`✅ Equipos configurados: ${v.homeName} vs ${v.awayName}.`);
+          window.setTimeout(() => setSaveStatusMessage(null), 5000);
+        }}
       />
 
       <TeamSettingsModal
