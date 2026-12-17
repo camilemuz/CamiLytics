@@ -115,6 +115,8 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
   });
   const [gpuHealthMsg, setGpuHealthMsg] = useState<string | null>(null);
   const [driveVideos, setDriveVideos] = useState<DriveVideoItem[]>([]);
+  const [driveMounted, setDriveMounted] = useState<boolean>(false);
+  const [driveLoading, setDriveLoading] = useState<boolean>(false);
   const [selectedDrivePath, setSelectedDrivePath] = useState<string>('');
   const [quickTestMode, setQuickTestMode] = useState<boolean>(false);
   const [selectedZone, setSelectedZone] = useState<PitchZone>(activeZone || 'ZONA_2');
@@ -131,19 +133,23 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
     setGpuHealthMsg('⏳ Verificando GPU...');
     try {
       const info = await checkGpuServerHealth(clean);
-      const driveTxt = info.driveMounted ? ' · 📂 Google Drive listo' : '';
+      const driveTxt = info.driveMounted ? ' · 📂 Google Drive conectado' : '';
+      setDriveMounted(Boolean(info.driveMounted));
       setGpuHealthMsg(
         `🟢 GPU v${info.version || '2'} lista: ${info.gpuName || (info.gpu ? 'NVIDIA CUDA' : 'CPU')}${info.vramGb ? ` (${info.vramGb} GB)` : ''}${driveTxt}`
       );
       if (info.driveMounted) {
+        setDriveLoading(true);
         listDriveVideos(clean)
           .then((d) => setDriveVideos(d.videos))
-          .catch(() => setDriveVideos([]));
+          .catch(() => setDriveVideos([]))
+          .finally(() => setDriveLoading(false));
       } else {
         setDriveVideos([]);
       }
     } catch {
-      setGpuHealthMsg('⚠️ No responde. Revisa que Google Colab siga ejecutándose.');
+      setDriveMounted(false);
+      setGpuHealthMsg('⚠️ No responde. Revisa que la Celda 4 de Google Colab diga "LISTO Y VERIFICADO".');
       setDriveVideos([]);
     }
   };
@@ -478,23 +484,29 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
             </button>
           </div>
 
-          {driveVideos.length > 0 && (
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 bg-slate-900/90 border border-emerald-500/30 rounded-lg px-2.5 py-2">
+          {driveMounted && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 bg-slate-900/90 border border-emerald-500/35 rounded-lg px-2.5 py-2">
               <span className="text-[11px] font-bold text-emerald-300 whitespace-nowrap">
-                📂 Vídeo desde Google Drive (0s subida):
+                📂 Google Drive (Mi Unidad y Computadoras):
               </span>
-              <select
-                value={selectedDrivePath}
-                onChange={(e) => setSelectedDrivePath(e.target.value)}
-                className="flex-1 bg-slate-950 border border-white/15 rounded-md px-2 py-1 text-xs text-white focus:outline-none focus:border-emerald-400"
-              >
-                <option value="">Subir desde mi PC (bloques de 18 MB)</option>
-                {driveVideos.map((v) => (
-                  <option key={v.path} value={v.path}>
-                    {v.folder ? `${v.folder}/` : ''}{v.name} ({v.sizeMb} MB)
-                  </option>
-                ))}
-              </select>
+              {driveVideos.length > 0 ? (
+                <select
+                  value={selectedDrivePath}
+                  onChange={(e) => setSelectedDrivePath(e.target.value)}
+                  className="flex-1 bg-slate-950 border border-white/15 rounded-md px-2 py-1 text-xs text-white focus:outline-none focus:border-emerald-400"
+                >
+                  <option value="">Subir desde mi PC (bloques de 18 MB)</option>
+                  {driveVideos.map((v) => (
+                    <option key={v.path} value={v.path}>
+                      {v.folder ? `${v.folder}/` : ''}{v.name} ({v.sizeMb} MB)
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  {driveLoading ? 'Buscando vídeos en Drive...' : '0 archivos .mp4/.mov/.webm encontrados.'}
+                </span>
+              )}
             </div>
           )}
 

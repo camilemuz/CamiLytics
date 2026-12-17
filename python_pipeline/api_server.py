@@ -20,9 +20,13 @@ API_TOKEN = os.environ.get("CAMILYTICS_TOKEN")
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "4500")) * 1024 * 1024
 DEFAULT_MODEL = os.environ.get("YOLO_MODEL") or ("yolov8m.pt" if _cuda_available() else "yolov8n.pt")
 ALLOWED_EXT = (".mp4", ".mov", ".mkv", ".avi", ".webm")
-DRIVE_ROOTS = ("/content/drive/MyDrive", "/content/drive/Shareddrives")
+DRIVE_ROOTS = (
+    ("Mi Unidad", "/content/drive/MyDrive"),
+    ("Computadoras", "/content/drive/Othercomputers"),
+    ("Unidades compartidas", "/content/drive/Shareddrives"),
+)
 
-app = FastAPI(title="CamiLytics AI GPU Engine", version="2.2")
+app = FastAPI(title="CamiLytics AI GPU Engine", version="2.3")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -151,7 +155,7 @@ def _enqueue_analysis_job(
 
 
 def _is_drive_mounted() -> bool:
-    return any(os.path.isdir(r) for r in DRIVE_ROOTS)
+    return os.path.isdir("/content/drive") and any(os.path.isdir(r) for _label, r in DRIVE_ROOTS)
 
 
 @app.get("/health")
@@ -159,7 +163,7 @@ def health():
     info = _gpu_info()
     return {
         "status": "ok",
-        "version": "2.2",
+        "version": "2.3",
         "chunkedUpload": True,
         "driveMounted": _is_drive_mounted(),
         "tracker": "VelocityIoUTracker",
@@ -173,20 +177,19 @@ def health():
 
 @app.get("/api/drive/videos", dependencies=[Depends(require_token)])
 def list_drive_videos():
-    """Lista vídeos MP4/MOV/MKV/WEBM dentro de Google Drive montado en Colab."""
+    """Lista vídeos MP4/MOV/MKV/WEBM en Mi Unidad, Computadoras (Othercomputers) y Unidades compartidas."""
     if not _is_drive_mounted():
         return {"mounted": False, "videos": []}
 
     found = []
-    for root_dir in DRIVE_ROOTS:
+    for root_label, root_dir in DRIVE_ROOTS:
         if not os.path.isdir(root_dir):
             continue
         base_depth = root_dir.rstrip(os.sep).count(os.sep)
         for current, dirs, files in os.walk(root_dir):
             depth = current.rstrip(os.sep).count(os.sep) - base_depth
-            if depth >= 4:
+            if depth >= 6:
                 dirs[:] = []
-            # Evitar carpetas ocultas o de sistema
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for fname in files:
                 if fname.lower().endswith(ALLOWED_EXT):
@@ -194,11 +197,12 @@ def list_drive_videos():
                     try:
                         st = os.stat(full_path)
                         rel_folder = os.path.relpath(current, root_dir)
+                        display_folder = root_label if rel_folder == "." else f"{root_label}/{rel_folder}"
                         found.append(
                             {
                                 "name": fname,
                                 "path": full_path,
-                                "folder": "" if rel_folder == "." else rel_folder,
+                                "folder": display_folder,
                                 "sizeMb": round(st.st_size / (1024 * 1024), 1),
                                 "mtime": st.st_mtime,
                             }
@@ -209,7 +213,7 @@ def list_drive_videos():
     found.sort(key=lambda item: item["mtime"], reverse=True)
     for item in found:
         item.pop("mtime", None)
-    return {"mounted": True, "videos": found[:80]}
+    return {"mounted": True, "videos": found[:120]}
 
 
 @app.post("/api/analyze-local", dependencies=[Depends(require_token)])

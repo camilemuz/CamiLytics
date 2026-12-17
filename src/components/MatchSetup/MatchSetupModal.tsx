@@ -157,6 +157,8 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   const [values, setValues] = useState<MatchSetupValues>(initial);
   const [gpuUrl, setGpuUrl] = useState<string>(() => getSavedGpuUrl());
   const [driveVideos, setDriveVideos] = useState<DriveVideoItem[]>([]);
+  const [driveMounted, setDriveMounted] = useState<boolean>(false);
+  const [driveLoading, setDriveLoading] = useState<boolean>(false);
   const [selectedDrivePath, setSelectedDrivePath] = useState<string>('');
   const [quickTestMode, setQuickTestMode] = useState<boolean>(false);
   const [gpuStatus, setGpuStatus] = useState<{
@@ -249,22 +251,26 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const gpuLabel = data.gpuName || (data.gpu ? 'NVIDIA GPU activa' : 'CPU (sin CUDA)');
-      const driveSuffix = data.driveMounted ? ' · 📂 Google Drive listo' : '';
+      const driveSuffix = data.driveMounted ? ' · 📂 Google Drive conectado' : '';
+      setDriveMounted(Boolean(data.driveMounted));
       setGpuStatus({
         state: 'ok',
         text: `Conectado v${data.version || '2'}: ${gpuLabel}${data.vramGb ? ` (${data.vramGb} GB VRAM)` : ''}${driveSuffix}`,
       });
       if (data.driveMounted) {
+        setDriveLoading(true);
         listDriveVideos(clean)
           .then((d) => setDriveVideos(d.videos))
-          .catch(() => setDriveVideos([]));
+          .catch(() => setDriveVideos([]))
+          .finally(() => setDriveLoading(false));
       } else {
         setDriveVideos([]);
       }
     } catch {
+      setDriveMounted(false);
       setGpuStatus({
         state: 'error',
-        text: 'No responde todavía. Verifica que ejecutaste la última celda en Google Colab.',
+        text: 'No responde todavía. Verifica que la Celda 4 de Google Colab diga "LISTO Y VERIFICADO".',
       });
       setDriveVideos([]);
     }
@@ -535,25 +541,38 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               </div>
             )}
 
-            {/* Selector instantáneo desde Google Drive (0 segundos de subida) */}
-            {driveVideos.length > 0 && (
-              <div className="rounded-lg bg-[#0B0F17] border border-emerald-500/30 p-2.5 flex flex-col gap-1.5">
-                <label className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
-                  <HardDrive className="w-3.5 h-3.5" />
-                  Usar el vídeo desde Google Drive (0 seg de subida — empieza al instante):
+            {/* Selector instantáneo desde Google Drive (SIEMPRE visible cuando Drive está conectado) */}
+            {driveMounted && (
+              <div className="rounded-lg bg-[#0B0F17] border border-emerald-500/35 p-2.5 flex flex-col gap-1.5">
+                <label className="text-[11px] font-bold text-emerald-300 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <HardDrive className="w-3.5 h-3.5" />
+                    Google Drive (Mi Unidad y Computadoras — 0 seg de subida):
+                  </span>
+                  <span className="text-[10px] font-mono text-emerald-200/80">
+                    {driveLoading ? 'Buscando vídeos...' : `${driveVideos.length} encontrados`}
+                  </span>
                 </label>
-                <select
-                  value={selectedDrivePath}
-                  onChange={(e) => setSelectedDrivePath(e.target.value)}
-                  className="w-full bg-slate-900 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
-                >
-                  <option value="">Subir desde mi PC (en bloques de 18 MB)</option>
-                  {driveVideos.map((v) => (
-                    <option key={v.path} value={v.path}>
-                      📂 {v.folder ? `${v.folder}/` : ''}{v.name} ({v.sizeMb} MB)
-                    </option>
-                  ))}
-                </select>
+                {driveVideos.length > 0 ? (
+                  <select
+                    value={selectedDrivePath}
+                    onChange={(e) => setSelectedDrivePath(e.target.value)}
+                    className="w-full bg-slate-900 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
+                  >
+                    <option value="">Subir desde mi PC (en bloques de 18 MB)</option>
+                    {driveVideos.map((v) => (
+                      <option key={v.path} value={v.path}>
+                        📂 {v.folder ? `${v.folder}/` : ''}{v.name} ({v.sizeMb} MB)
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-[11px] text-zinc-400">
+                    {driveLoading
+                      ? 'Escaneando carpetas de Mi Unidad y Computadoras...'
+                      : 'No se encontraron archivos .mp4/.mov/.webm en Mi Unidad ni en Computadoras de este Google Drive.'}
+                  </p>
+                )}
               </div>
             )}
 
