@@ -14,6 +14,9 @@ import {
   Compass,
   Circle,
   Save,
+  Cpu,
+  ExternalLink,
+  Wifi,
 } from 'lucide-react';
 import {
   AttackDirection,
@@ -25,6 +28,8 @@ import {
   TacticalActionType,
 } from '../../types/events';
 import { MediaSourceMode } from '../VideoPlayer/VideoPlayer';
+import { COLAB_NOTEBOOK_URL } from '../MatchSetup/MatchSetupModal';
+import { checkGpuServerHealth } from '../../engine/gpuAnalysisService';
 
 interface AiVisionControlBarProps {
   mediaMode: MediaSourceMode;
@@ -56,6 +61,12 @@ interface AiVisionControlBarProps {
   onStopAndSaveRecording?: () => void;
   onSaveCurrentMatch?: () => void;
   saveStatusMessage?: string | null;
+  // Motor GPU (Google Colab Gratis)
+  isGpuAnalyzing?: boolean;
+  gpuProgress?: number;
+  gpuMessage?: string;
+  onRunGpuAnalysis?: (gpuUrl: string) => void;
+  onOpenMatchSetup?: () => void;
 }
 
 export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
@@ -87,11 +98,39 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
   onStopAndSaveRecording,
   onSaveCurrentMatch,
   saveStatusMessage = null,
+  isGpuAnalyzing = false,
+  gpuProgress = 0,
+  gpuMessage = '',
+  onRunGpuAnalysis,
+  onOpenMatchSetup,
 }) => {
   const [showQuickTeach, setShowQuickTeach] = useState(false);
+  const [showGpuDrawer, setShowGpuDrawer] = useState(false);
+  const [gpuUrlInput, setGpuUrlInput] = useState<string>(
+    () => localStorage.getItem('camilytics_gpu_url') || ''
+  );
+  const [gpuHealthMsg, setGpuHealthMsg] = useState<string | null>(null);
   const [selectedZone, setSelectedZone] = useState<PitchZone>(activeZone || 'ZONA_2');
   const [teachNote, setTeachNote] = useState('');
   const [teachToast, setTeachToast] = useState<string | null>(null);
+
+  const handleTestGpu = async () => {
+    const clean = gpuUrlInput.trim().replace(/\/+$/, '');
+    if (!clean) {
+      setGpuHealthMsg('⚠️ Pega primero la URL que te dio Google Colab.');
+      return;
+    }
+    localStorage.setItem('camilytics_gpu_url', clean);
+    setGpuHealthMsg('⏳ Verificando GPU...');
+    try {
+      const info = await checkGpuServerHealth(clean);
+      setGpuHealthMsg(
+        `🟢 GPU lista: ${info.gpuName || (info.gpu ? 'NVIDIA CUDA' : 'CPU')}${info.vramGb ? ` (${info.vramGb} GB)` : ''}`
+      );
+    } catch {
+      setGpuHealthMsg('⚠️ No responde. Revisa que Google Colab siga ejecutándose.');
+    }
+  };
 
   const handleTeach = (actionType: TacticalActionType) => {
     const zoneToUse = selectedZone;
@@ -209,6 +248,32 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
                 )
               )}
             </>
+          )}
+
+          {/* Motor GPU Gratis (Google Colab) - solo en modo vídeo */}
+          {mediaMode === 'video' && onRunGpuAnalysis && (
+            <button
+              onClick={() => setShowGpuDrawer((prev) => !prev)}
+              disabled={isGpuAnalyzing}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold border transition-all ${
+                showGpuDrawer || isGpuAnalyzing
+                  ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-md shadow-cyan-500/20'
+                  : 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/40'
+              }`}
+            >
+              {isGpuAnalyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cpu className="w-3.5 h-3.5" />}
+              <span>{isGpuAnalyzing ? `GPU ${gpuProgress}%` : 'Analizar en GPU (Colab Gratis)'}</span>
+            </button>
+          )}
+
+          {/* Cambiar equipos / colores / dirección */}
+          {mediaMode !== 'demo' && onOpenMatchSetup && (
+            <button
+              onClick={onOpenMatchSetup}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-zinc-200 border border-white/10 text-xs font-bold transition-all"
+            >
+              <span>Equipos y Colores</span>
+            </button>
           )}
 
           {/* Guardar vídeo subido + análisis en Biblioteca (modo vídeo real) */}
@@ -342,6 +407,63 @@ export const AiVisionControlBar: React.FC<AiVisionControlBarProps> = ({
             )}
             <span className="text-slate-300 truncate">{lastZoneReasoning}</span>
           </div>
+        </div>
+      )}
+
+      {/* Cajón de conexión directa a Google Colab GPU Gratis */}
+      {showGpuDrawer && mediaMode === 'video' && onRunGpuAnalysis && (
+        <div className="bg-slate-950/90 border border-cyan-500/35 rounded-xl p-3 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-cyan-200">
+              <Cpu className="w-4 h-4 text-cyan-400" />
+              <span>Servidor GPU Gratis (Google Colab T4) — Radar 2D + Jugadores + Dorsales + Goles</span>
+            </div>
+            <a
+              href={COLAB_NOTEBOOK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold"
+            >
+              Abrir Google Colab
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={gpuUrlInput}
+              onChange={(e) => setGpuUrlInput(e.target.value)}
+              placeholder="Pega aquí la URL de Colab (https://xxxx.trycloudflare.com)"
+              className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+            />
+            <button
+              type="button"
+              onClick={handleTestGpu}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white flex items-center justify-center gap-1.5"
+            >
+              <Wifi className="w-3.5 h-3.5 text-cyan-300" />
+              Probar
+            </button>
+            <button
+              type="button"
+              disabled={isGpuAnalyzing || !gpuUrlInput.trim()}
+              onClick={() => {
+                const clean = gpuUrlInput.trim().replace(/\/+$/, '');
+                localStorage.setItem('camilytics_gpu_url', clean);
+                onRunGpuAnalysis(clean);
+              }}
+              className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 disabled:opacity-40 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5"
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              Iniciar Análisis GPU
+            </button>
+          </div>
+          {gpuHealthMsg && <div className="text-[11px] text-cyan-200 font-semibold">{gpuHealthMsg}</div>}
+          {isGpuAnalyzing && (
+            <div className="text-[11px] text-emerald-300 font-semibold">
+              ⏳ {gpuMessage} ({gpuProgress}%)
+            </div>
+          )}
         </div>
       )}
 

@@ -16,7 +16,13 @@ import { VideoUploader } from './components/VideoUploader/VideoUploader';
 import { ExportModal } from './components/ExportModal/ExportModal';
 import { PlayerComparisonModal } from './components/PlayerComparison/PlayerComparisonModal';
 import { TeamSettingsModal } from './components/TeamSettings/TeamSettingsModal';
-import { MatchSetupModal } from './components/MatchSetup/MatchSetupModal';
+import { MatchSetupModal, MatchSetupValues } from './components/MatchSetup/MatchSetupModal';
+import { PlayerMomentsBar } from './components/PlayerMoments/PlayerMomentsBar';
+import {
+  GpuAnalysisResult,
+  PlayerAppearanceSummary,
+  runGpuMatchAnalysis,
+} from './engine/gpuAnalysisService';
 import { MatchLibraryModal } from './components/MatchLibrary/MatchLibraryModal';
 import { HalftimeExpressModal } from './components/HalftimeExpress/HalftimeExpressModal';
 import { TouchlinePanel } from './components/TouchlineMode/TouchlinePanel';
@@ -97,6 +103,14 @@ export const App: React.FC = () => {
   const [showFloatingRadar, setShowFloatingRadar] = useState<boolean>(true);
   const [liveTrackedFrame, setLiveTrackedFrame] = useState<MatchFrame | null>(null);
   const liveTrackerRef = useRef<LiveVideoTracker | null>(null);
+  const [hasGpuTracking, setHasGpuTracking] = useState<boolean>(false);
+  const [playerAppearances, setPlayerAppearances] = useState<PlayerAppearanceSummary[]>([]);
+  const [gpuJob, setGpuJob] = useState<{
+    active: boolean;
+    progress: number;
+    message: string;
+    error: string | null;
+  }>({ active: false, progress: 0, message: '', error: null });
   const [rightSidebarTab, setRightSidebarTab] = useState<'clips' | 'ai' | 'radar'>('clips');
   const [viewMode, setViewMode] = useState<ViewMode>(
     () => (localStorage.getItem('camilytics_view_mode') === 'player' ? 'player' : 'coach')
@@ -405,9 +419,9 @@ export const App: React.FC = () => {
     }
   }, [activePlaylist, activePlaylistClips, activePlaylistClipIndex, currentTime, isFreezeFrameActive, isPlaying]);
 
-  // Tracker visual en tiempo real (CV navegador) para mostrar jugadores y balón en radar/vídeo en modo vídeo real o en vivo
+  // Tracker visual en tiempo real (CV navegador) solo cuando NO hay tracking real de GPU ni modo demo
   useEffect(() => {
-    if (mediaMode === 'demo') {
+    if (mediaMode === 'demo' || hasGpuTracking) {
       setLiveTrackedFrame(null);
       liveTrackerRef.current?.reset();
       return;
@@ -430,13 +444,15 @@ export const App: React.FC = () => {
     tick();
     const id = window.setInterval(tick, 220);
     return () => window.clearInterval(id);
-  }, [mediaMode, match.homeTeam.primaryColor, match.awayTeam.primaryColor, cameraViewport, aiBallPos]);
+  }, [mediaMode, hasGpuTracking, match.homeTeam.primaryColor, match.awayTeam.primaryColor, cameraViewport, aiBallPos]);
 
-  // Obtener el fotograma actual (Demo o CV en tiempo real sobre vídeo real)
+  // Obtener el fotograma actual (Tracking GPU interpolado a 60 FPS > Demo > CV navegador)
   const currentFrame = useMemo(() => {
-    if (mediaMode !== 'demo') return liveTrackedFrame;
-    return TrackingEngine.getFrameAtTime(match.frames, currentTime);
-  }, [match.frames, currentTime, mediaMode, liveTrackedFrame]);
+    if (mediaMode === 'demo' || hasGpuTracking) {
+      return TrackingEngine.getFrameAtTime(match.frames, currentTime);
+    }
+    return liveTrackedFrame;
+  }, [match.frames, currentTime, mediaMode, hasGpuTracking, liveTrackedFrame]);
 
   // Mostrar alerta visual temporal sobre el vídeo cuando la IA detecta una acción
   const triggerLiveBanner = useCallback((evt: MatchEvent) => {
@@ -1220,12 +1236,16 @@ export const App: React.FC = () => {
       previousContextRef.current = null;
       setLastZoneReasoning('');
       setAiError(null);
+      setHasGpuTracking(false);
+      setPlayerAppearances([]);
+      setSelectedPlayerId(null);
       setMatch((prev) => ({
         ...prev,
         id: `vid-${Date.now()}`,
         title: `Análisis IA: ${file.name}`,
         videoUrl: objectUrl,
         events: [],
+        frames: [],
       }));
       setSetupSourceLabel(`vídeo "${file.name}"`);
       setIsSetupOpen(true);
@@ -1233,19 +1253,99 @@ export const App: React.FC = () => {
     [liveStream, uploadedVideoUrl]
   );
 
-  const handleGpuAnalysisComplete = useCallback(
-    (gpuEvents: MatchEvent[], warnings?: string[]) => {
-      setMatch((prev) => ({
+  const handleGpuAnalysisComplete = useCallback((result: GpuAnalysisResult) => {
+    const hasFrames = result.frames && result.frames.length > 0;
+    setHasGpuTracking(hasFrames);
+    setPlayerAppearances(result.playerAppearances || []);
+    setMatch((prev) => {
+      const mergedEvents = [...prev.events, ...(result.events || [])].sort(
+        (a, b) => a.timestamp - b.timestamp
+      );
+      return {
         ...prev,
-        events: [...prev.events, ...gpuEvents].sort((a, b) => a.timestamp - b.timestamp),
-      }));
-      if (warnings && warnings.length > 0) {
-        setAiError(warnings.join(' '));
+        title: result.matchTitle || prev.title,
+        durationSeconds: result.durationSeconds || prev.durationSeconds,
+        events: mergedEvents,
+        frames: hasFrames ? result.frames : prev.frames,
+        players: result.players && result.players.length > 0 ? result.players : prev.players,
+        homeTeam: {
+          ...prev.homeTeam,
+          score: result.teamStats?.home?.score ?? prev.homeTeam.score,
+          possessionPercent:
+            result.teamStats?.home?.possessionPercent ?? prev.homeTeam.possessionPercent,
+          totalShots: result.teamStats?.home?.totalShots ?? prev.homeTeam.totalShots,
+          shotsOnTarget: result.teamStats?.home?.shotsOnTarget ?? prev.homeTeam.shotsOnTarget,
+        },
+        awayTeam: {
+          ...prev.awayTeam,
+          score: result.teamStats?.away?.score ?? prev.awayTeam.score,
+          possessionPercent:
+            result.teamStats?.away?.possessionPercent ?? prev.awayTeam.possessionPercent,
+          totalShots: result.teamStats?.away?.totalShots ?? prev.awayTeam.totalShots,
+          shotsOnTarget: result.teamStats?.away?.shotsOnTarget ?? prev.awayTeam.shotsOnTarget,
+        },
+      };
+    });
+
+    const gpuLabel = result.meta?.gpuName ? ` (${result.meta.gpuName})` : '';
+    const ocrNote =
+      result.meta?.ocrDetectedPlayers && result.meta.ocrDetectedPlayers > 0
+        ? ` · ${result.meta.ocrDetectedPlayers} dorsales leídos`
+        : '';
+    setSaveStatusMessage(
+      `✅ Análisis GPU completado${gpuLabel}: ${result.events.length} eventos · ${result.frames.length} cuadros de radar 2D${ocrNote}.`
+    );
+    window.setTimeout(() => setSaveStatusMessage(null), 8000);
+    if (result.warnings && result.warnings.length > 0) {
+      setLastZoneReasoning(result.warnings[0]);
+    }
+  }, []);
+
+  const handleStartGpuAnalysis = useCallback(
+    async (gpuUrl: string, overrideSetup?: MatchSetupValues) => {
+      const blob = currentVideoBlobRef.current;
+      if (!blob) {
+        setAiError('Primero sube un archivo de vídeo para poder enviarlo a la GPU de Google Colab.');
+        return;
       }
-      setSaveStatusMessage(`✅ Análisis GPU completado: ${gpuEvents.length} eventos detectados.`);
-      window.setTimeout(() => setSaveStatusMessage(null), 5000);
+      const cleanUrl = gpuUrl.trim().replace(/\/+$/, '');
+      if (!cleanUrl) return;
+
+      localStorage.setItem('camilytics_gpu_url', cleanUrl);
+      setAiError(null);
+      setGpuJob({ active: true, progress: 2, message: 'Conectando con Google Colab GPU...', error: null });
+
+      try {
+        const result = await runGpuMatchAnalysis({
+          file: blob,
+          fileName: currentVideoFileNameRef.current || 'partido.mp4',
+          baseUrl: cleanUrl,
+          apiToken: localStorage.getItem('camilytics_gpu_token') || undefined,
+          homeName: overrideSetup?.homeName || match.homeTeam.name,
+          awayName: overrideSetup?.awayName || match.awayTeam.name,
+          homeColor: overrideSetup?.homeColor || match.homeTeam.primaryColor,
+          awayColor: overrideSetup?.awayColor || match.awayTeam.primaryColor,
+          attackDirection: overrideSetup?.attackDirection || trainingProfile.attackDirection,
+          onProgress: (percent, message) => {
+            setGpuJob({ active: true, progress: percent, message, error: null });
+          },
+        });
+        handleGpuAnalysisComplete(result);
+        setGpuJob({ active: false, progress: 100, message: 'Completado', error: null });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Error al ejecutar análisis GPU.';
+        setGpuJob({ active: false, progress: 0, message: '', error: msg });
+        setAiError(`GPU Colab: ${msg}`);
+      }
     },
-    []
+    [
+      match.homeTeam.name,
+      match.homeTeam.primaryColor,
+      match.awayTeam.name,
+      match.awayTeam.primaryColor,
+      trainingProfile.attackDirection,
+      handleGpuAnalysisComplete,
+    ]
   );
 
   // Adjuntar archivo de vídeo al partido ya cargado (conservando los clips etiquetados de la nube)
@@ -1329,6 +1429,9 @@ export const App: React.FC = () => {
     previousContextRef.current = null;
     setLastZoneReasoning('');
     setAiError(null);
+    setHasGpuTracking(false);
+    setPlayerAppearances([]);
+    setSelectedPlayerId(null);
     setMatch({
       ...demoMatch,
       events: enrichDemoEventsWithZones(demoMatch.events),
@@ -1758,14 +1861,14 @@ export const App: React.FC = () => {
                     mediaMode={mediaMode}
                     videoUrl={uploadedVideoUrl}
                     liveStream={liveStream}
-                    isPlaying={isPlaying}
+                    isPlaying={isPlaying && !isSetupOpen}
                     playbackRate={playbackRate}
                     onVideoDurationChange={(dur) =>
                       setMatch((prev) => ({ ...prev, durationSeconds: dur }))
                     }
                     onVideoTimeUpdate={(t) => setCurrentTime(t)}
                     videoElementRef={videoElementRef}
-                    isAIAnalyzing={isAnalyzingWindow || isScanningVideo}
+                    isAIAnalyzing={isAnalyzingWindow || isScanningVideo || gpuJob.active}
                     liveBanner={liveBanner}
                     aiBallPos={aiBallPos}
                     isFreezeFrameActive={isFreezeFrameActive}
@@ -1796,12 +1899,28 @@ export const App: React.FC = () => {
                         attackDirection={trainingProfile.attackDirection}
                         activeZone={activeZone}
                         aiBallPos={aiBallPos}
-                        isRealVideoMode={mediaMode !== 'demo'}
+                        isRealVideoMode={mediaMode !== 'demo' && !hasGpuTracking}
                         transparentOverlay
                       />
                     </div>
                   )}
                 </div>
+
+                {/* Banner de progreso en vivo del Servidor GPU (Google Colab) */}
+                {gpuJob.active && (
+                  <div className="bg-cyan-500/10 border border-cyan-400/35 rounded-xl px-3.5 py-2.5 flex flex-col gap-1.5 shadow-md">
+                    <div className="flex items-center justify-between text-xs font-bold text-cyan-200">
+                      <span>⚡ {gpuJob.message || 'Procesando partido en GPU (Google Colab)...'}</span>
+                      <span className="font-mono text-cyan-300">{gpuJob.progress}%</span>
+                    </div>
+                    <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
+                        style={{ width: `${gpuJob.progress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* Timeline Interactivo */}
                 <Timeline
@@ -1822,6 +1941,25 @@ export const App: React.FC = () => {
                   onChangePlaybackRate={setPlaybackRate}
                   events={match.events}
                   onSelectEvent={handlePlayClip}
+                />
+
+                {/* Barra de Momentos por Jugador estilo Veo (clic en dorsal -> brilla y recorre sus apariciones) */}
+                <PlayerMomentsBar
+                  players={match.players}
+                  events={match.events}
+                  frames={match.frames}
+                  playerAppearances={playerAppearances}
+                  homeTeamName={match.homeTeam.name}
+                  awayTeamName={match.awayTeam.name}
+                  homeColor={match.homeTeam.primaryColor}
+                  awayColor={match.awayTeam.primaryColor}
+                  selectedPlayerId={selectedPlayerId}
+                  onSelectPlayer={setSelectedPlayerId}
+                  onSeekToTime={(t) => {
+                    setCurrentTime(t);
+                    setIsPlaying(true);
+                  }}
+                  hasGpuTracking={hasGpuTracking}
                 />
 
                 {/* Barra compacta de herramientas opcionales */}
@@ -1925,6 +2063,11 @@ export const App: React.FC = () => {
                     onStopAndSaveRecording={handleStopAndSaveRecording}
                     onSaveCurrentMatch={handleSaveCurrentMatch}
                     saveStatusMessage={saveStatusMessage}
+                    isGpuAnalyzing={gpuJob.active}
+                    gpuProgress={gpuJob.progress}
+                    gpuMessage={gpuJob.message}
+                    onRunGpuAnalysis={(url) => handleStartGpuAnalysis(url)}
+                    onOpenMatchSetup={() => setIsSetupOpen(true)}
                   />
                 )}
               </div>
@@ -2021,7 +2164,7 @@ export const App: React.FC = () => {
                     attackDirection={trainingProfile.attackDirection}
                     activeZone={activeZone}
                     aiBallPos={aiBallPos}
-                    isRealVideoMode={mediaMode !== 'demo'}
+                    isRealVideoMode={mediaMode !== 'demo' && !hasGpuTracking}
                   />
                 )}
               </div>
@@ -2163,7 +2306,7 @@ export const App: React.FC = () => {
                 attackDirection={trainingProfile.attackDirection}
                 activeZone={activeZone}
                 aiBallPos={aiBallPos}
-                isRealVideoMode={mediaMode !== 'demo'}
+                isRealVideoMode={mediaMode !== 'demo' && !hasGpuTracking}
               />
               <StatsDashboard
                 homeTeam={match.homeTeam}
@@ -2237,6 +2380,9 @@ export const App: React.FC = () => {
       <MatchSetupModal
         isOpen={isSetupOpen}
         sourceLabel={setupSourceLabel}
+        videoUrl={uploadedVideoUrl}
+        liveStream={liveStream}
+        canRunGpu={mediaMode === 'video'}
         initial={{
           homeName: match.homeTeam.name,
           homeColor: match.homeTeam.primaryColor,
@@ -2248,14 +2394,19 @@ export const App: React.FC = () => {
         onConfirm={(v) => {
           setMatch((prev) => ({
             ...prev,
+            title: `${v.homeName} vs ${v.awayName}`,
             homeTeam: { ...prev.homeTeam, name: v.homeName, primaryColor: v.homeColor },
             awayTeam: { ...prev.awayTeam, name: v.awayName, primaryColor: v.awayColor },
           }));
           updateTrainingProfile((prev) => ({ ...prev, attackDirection: v.attackDirection }));
           liveTrackerRef.current?.reset();
           setIsSetupOpen(false);
-          setSaveStatusMessage(`✅ Equipos configurados: ${v.homeName} vs ${v.awayName}.`);
-          window.setTimeout(() => setSaveStatusMessage(null), 5000);
+          if (v.startGpuAnalysis && v.gpuServerUrl) {
+            handleStartGpuAnalysis(v.gpuServerUrl, v);
+          } else {
+            setSaveStatusMessage(`✅ Equipos configurados: ${v.homeName} vs ${v.awayName}.`);
+            window.setTimeout(() => setSaveStatusMessage(null), 5000);
+          }
         }}
       />
 

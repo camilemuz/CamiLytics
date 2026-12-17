@@ -246,6 +246,7 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
 
       let color = isHome ? homeColor : awayColor;
       if (p.role === 'GK') color = '#10B981';
+      if (p.team === 'referee') color = '#EAB308';
 
       if (isSelected) {
         ctx.save();
@@ -261,7 +262,15 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
         ctx.restore();
       }
 
-      if (isHome) {
+      if (p.team === 'referee') {
+        ctx.beginPath();
+        ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#EAB308';
+        ctx.fill();
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else if (isHome) {
         const r = isSelected ? 8.5 : 7.5;
         ctx.beginPath();
         ctx.moveTo(px, py - r);
@@ -276,14 +285,14 @@ export const PitchRadar: React.FC<PitchRadarProps> = ({
       } else {
         ctx.beginPath();
         ctx.arc(px, py, isSelected ? 7.5 : 6.5, 0, Math.PI * 2);
-        ctx.fillStyle = transparentOverlay ? '#111827' : color;
+        ctx.fillStyle = color;
         ctx.fill();
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 1.3;
         ctx.stroke();
       }
 
-      if (!transparentOverlay) {
+      if ((!transparentOverlay || isSelected) && p.team !== 'referee') {
         ctx.fillStyle = '#FFFFFF';
         ctx.font = 'bold 8px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';

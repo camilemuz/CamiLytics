@@ -1,15 +1,9 @@
 """
-Servidor API de CamiLytics AI (FastAPI) para análisis de vídeo con GPU.
+Servidor API de CamiLytics AI (FastAPI) para análisis de vídeo con GPU (Google Colab / RunPod / Modal).
 
-Arranque local:
+Arranque:
     pip install -r requirements-server.txt
     uvicorn api_server:app --host 0.0.0.0 --port 8000
-
-Variables de entorno:
-    CAMILYTICS_TOKEN   (opcional) si se define, exige la cabecera X-API-Key con ese valor
-    CORS_ORIGINS       orígenes permitidos separados por coma (por defecto el sitio desplegado + localhost)
-    MAX_UPLOAD_MB      tamaño máximo del vídeo (por defecto 3000)
-    YOLO_MODEL         modelo por defecto (yolov8x.pt con GPU, yolov8n.pt en CPU)
 """
 
 import os
@@ -22,24 +16,23 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from main_pipeline import _cuda_available, process_match_video
+from main_pipeline import _cuda_available, _gpu_info, process_match_video
 
-DEFAULT_ORIGINS = "https://camilytics-analisis.web.app,http://localhost:3000,http://localhost:5173"
-ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
 API_TOKEN = os.environ.get("CAMILYTICS_TOKEN")
-MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "3000")) * 1024 * 1024
-DEFAULT_MODEL = os.environ.get("YOLO_MODEL") or ("yolov8x.pt" if _cuda_available() else "yolov8n.pt")
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "4000")) * 1024 * 1024
+DEFAULT_MODEL = os.environ.get("YOLO_MODEL") or ("yolov8m.pt" if _cuda_available() else "yolov8n.pt")
 ALLOWED_EXT = (".mp4", ".mov", ".mkv", ".avi", ".webm")
 
-app = FastAPI(title="CamiLytics AI Engine", version="1.0")
+app = FastAPI(title="CamiLytics AI GPU Engine", version="2.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Un solo trabajo a la vez: la GPU se satura con más
+# Un solo trabajo pesado a la vez para no saturar la VRAM de la GPU
 _executor = ThreadPoolExecutor(max_workers=1)
 _jobs = {}
 _lock = threading.Lock()
@@ -50,30 +43,57 @@ def require_token(x_api_key: str = Header(default=None)):
         raise HTTPException(status_code=401, detail="Clave de acceso inválida o ausente (X-API-Key).")
 
 
-def _update(job_id, **fields):
+def _update(job_id: str, **fields):
     with _lock:
         _jobs[job_id].update(fields)
 
 
-def _run_job(job_id, path, max_seconds, model):
-    _update(job_id, status="running", message="Iniciando análisis...")
+def _run_job(
+    job_id: str,
+    path: str,
+    max_seconds,
+    model: str,
+    home_name: str,
+    away_name: str,
+    home_color: str,
+    away_color: str,
+    attack_direction: str,
+    target_fps: int,
+    enable_ocr: bool,
+):
+    _update(job_id, status="running", message="Iniciando motor GPU...")
     try:
         result = process_match_video(
             path,
             progress_cb=lambda p, m: _update(job_id, progress=round(float(p), 3), message=m),
+            target_fps=target_fps,
             max_seconds=max_seconds,
             model_name=model,
+            home_name=home_name,
+            away_name=away_name,
+            home_color=home_color,
+            away_color=away_color,
+            attack_direction=attack_direction,
+            enable_ocr=enable_ocr,
         )
-        _update(job_id, status="done", progress=1.0, message="Análisis completado", result=result)
-    except Exception as exc:  # noqa: BLE001 - se devuelve al cliente un mensaje claro
-        _update(job_id, status="error", error=str(exc), message="El análisis falló")
+        _update(job_id, status="done", progress=1.0, message="Análisis GPU completado", result=result)
+    except Exception as exc:  # noqa: BLE001
+        _update(job_id, status="error", error=str(exc), message="El análisis GPU falló")
     finally:
         shutil.rmtree(os.path.dirname(path), ignore_errors=True)
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "gpu": _cuda_available(), "model": DEFAULT_MODEL, "authRequired": bool(API_TOKEN)}
+    info = _gpu_info()
+    return {
+        "status": "ok",
+        "gpu": info["gpu"],
+        "gpuName": info["gpuName"],
+        "vramGb": info["vramGb"],
+        "model": DEFAULT_MODEL,
+        "authRequired": bool(API_TOKEN),
+    }
 
 
 @app.post("/api/analyze", dependencies=[Depends(require_token)])
@@ -81,8 +101,15 @@ async def analyze(
     file: UploadFile = File(...),
     max_seconds: float = Form(default=None),
     model: str = Form(default=None),
+    home_name: str = Form(default="Mi Equipo"),
+    away_name: str = Form(default="Equipo Rival"),
+    home_color: str = Form(default="#DC2626"),
+    away_color: str = Form(default="#38BDF8"),
+    attack_direction: str = Form(default="left-to-right"),
+    target_fps: int = Form(default=3),
+    enable_ocr: bool = Form(default=True),
 ):
-    name = (file.filename or "video").lower()
+    name = (file.filename or "video.mp4").lower()
     if not name.endswith(ALLOWED_EXT):
         raise HTTPException(status_code=400, detail="Formato no soportado. Usa MP4, MOV, MKV, AVI o WEBM.")
 
@@ -106,9 +133,34 @@ async def analyze(
 
     job_id = uuid.uuid4().hex
     with _lock:
-        _jobs[job_id] = {"status": "queued", "progress": 0.0, "message": "En cola...", "result": None, "error": None}
-    chosen_model = model if model in ("yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt") else DEFAULT_MODEL
-    _executor.submit(_run_job, job_id, path, max_seconds, chosen_model)
+        _jobs[job_id] = {
+            "status": "queued",
+            "progress": 0.0,
+            "message": "Vídeo recibido en GPU. Preparando análisis...",
+            "result": None,
+            "error": None,
+        }
+    chosen_model = (
+        model
+        if model in ("yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt")
+        else DEFAULT_MODEL
+    )
+    safe_fps = max(1, min(6, int(target_fps or 3)))
+    safe_dir = "right-to-left" if attack_direction == "right-to-left" else "left-to-right"
+    _executor.submit(
+        _run_job,
+        job_id,
+        path,
+        max_seconds,
+        chosen_model,
+        home_name,
+        away_name,
+        home_color,
+        away_color,
+        safe_dir,
+        safe_fps,
+        bool(enable_ocr),
+    )
     return {"jobId": job_id}
 
 
