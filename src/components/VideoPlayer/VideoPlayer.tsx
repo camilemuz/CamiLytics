@@ -221,21 +221,22 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     ctx.scale(zoomLevel, zoomLevel);
     ctx.translate(-width / 2 + panOffset.x, -height / 2 + panOffset.y);
 
-    // 1. En modo Demo dibujamos el fondo del campo y el tracking de 22 jugadores
+    // 1. En modo Demo dibujamos el fondo táctico del campo
     if (mediaMode === 'demo') {
       drawRealisticPitchBackground(ctx, width, height);
+    }
 
-      if (currentFrame) {
-        TrackingEngine.renderTrackingOverlay(ctx, currentFrame, width, height, {
-          showBoxes: showAIBoxes,
-          showNames: true,
-          showSpeed: showSpeedTags,
-          showBallTrail: true,
-          selectedPlayerId,
-          homeColor,
-          awayColor,
-        });
-      }
+    // 1b. Aros al ras del césped en todos los jugadores + foco brillante SOLO en el jugador seleccionado (Demo y Vídeo Real)
+    if (currentFrame) {
+      TrackingEngine.renderTrackingOverlay(ctx, currentFrame, width, height, {
+        showBoxes: showAIBoxes,
+        showNames: mediaMode === 'demo',
+        showSpeed: showSpeedTags && mediaMode === 'demo',
+        showBallTrail: mediaMode === 'demo',
+        selectedPlayerId,
+        homeColor,
+        awayColor,
+      });
     }
 
     // 2. Capa de Zonas Tácticas:
@@ -325,13 +326,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     if (activeTool === 'cursor') {
       const norm = getNormalizedPos(e);
-      if (mediaMode === 'demo' && currentFrame) {
+      if (currentFrame) {
         const clicked = currentFrame.players.find((p) => {
+          const pad = 0.015;
           return (
-            norm.x >= p.bbox.x &&
-            norm.x <= p.bbox.x + p.bbox.width &&
-            norm.y >= p.bbox.y &&
-            norm.y <= p.bbox.y + p.bbox.height
+            norm.x >= p.bbox.x - pad &&
+            norm.x <= p.bbox.x + p.bbox.width + pad &&
+            norm.y >= p.bbox.y - pad &&
+            norm.y <= p.bbox.y + p.bbox.height + pad
           );
         });
         onSelectPlayer(clicked ? clicked.id : null);

@@ -1282,12 +1282,14 @@ export const App: React.FC = () => {
       return {
         ...prev,
         title: result.matchTitle || prev.title,
-        durationSeconds: result.durationSeconds || prev.durationSeconds,
+        durationSeconds: Math.max(prev.durationSeconds || 0, result.durationSeconds || 0),
         events: mergedEvents,
         frames: hasFrames ? result.frames : prev.frames,
         players: result.players && result.players.length > 0 ? result.players : prev.players,
         homeTeam: {
           ...prev.homeTeam,
+          name: result.teamStats?.home?.name || prev.homeTeam.name,
+          primaryColor: result.teamStats?.home?.primaryColor || prev.homeTeam.primaryColor,
           score: result.teamStats?.home?.score ?? prev.homeTeam.score,
           possessionPercent:
             result.teamStats?.home?.possessionPercent ?? prev.homeTeam.possessionPercent,
@@ -1296,6 +1298,8 @@ export const App: React.FC = () => {
         },
         awayTeam: {
           ...prev.awayTeam,
+          name: result.teamStats?.away?.name || prev.awayTeam.name,
+          primaryColor: result.teamStats?.away?.primaryColor || prev.awayTeam.primaryColor,
           score: result.teamStats?.away?.score ?? prev.awayTeam.score,
           possessionPercent:
             result.teamStats?.away?.possessionPercent ?? prev.awayTeam.possessionPercent,
