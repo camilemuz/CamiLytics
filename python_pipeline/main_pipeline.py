@@ -27,9 +27,66 @@ from jersey_ocr import JerseyNumberReader
 from team_classifier import TeamClassifier
 from zonal_analytics import ZonalAnalyticsEngine
 
-POSSESSION_RADIUS_M = 3.6
+POSSESSION_RADIUS_M = 4.2
 MIN_POSSESSION_SAMPLES = 2
-MAX_EXPORTED_FRAMES = 6500  # Mantiene JSON liviano (~2-6 MB) incluso en partidos de 110 min
+MAX_EXPORTED_FRAMES = 14000  # Exporta 100% de cuadros a 5 FPS en tramos de hasta ~45 min
+
+
+def _smooth_and_interpolate_balls(samples: List[dict], max_gap_sec: float = 1.6, max_jump_m: float = 38.0):
+    """
+    1. Descarta falsos positivos aislados donde el balón "teletransporta" > 38m en < 0.6s y vuelve atrás.
+    2. Interpola huecos cortos (<= 1.6s) cuando las piernas de un jugador tapan brevemente el balón.
+    """
+    n = len(samples)
+    if n < 3:
+        return
+
+    # Paso 1: eliminar picos aislados imposibles
+    valid_idxs = [i for i, s in enumerate(samples) if s.get("ball") is not None]
+    to_drop = set()
+    for k in range(1, len(valid_idxs) - 1):
+        i_prev, i_curr, i_next = valid_idxs[k - 1], valid_idxs[k], valid_idxs[k + 1]
+        dt1 = samples[i_curr]["t"] - samples[i_prev]["t"]
+        dt2 = samples[i_next]["t"] - samples[i_curr]["t"]
+        if dt1 <= 0.8 and dt2 <= 0.8:
+            b_prev = samples[i_prev]["ball"]
+            b_curr = samples[i_curr]["ball"]
+            b_next = samples[i_next]["ball"]
+            if b_prev is None or b_curr is None or b_next is None:
+                continue
+            d1 = math.hypot(b_curr["pitch_x"] - b_prev["pitch_x"], b_curr["pitch_y"] - b_prev["pitch_y"])
+            d2 = math.hypot(b_next["pitch_x"] - b_curr["pitch_x"], b_next["pitch_y"] - b_curr["pitch_y"])
+            d_skip = math.hypot(b_next["pitch_x"] - b_prev["pitch_x"], b_next["pitch_y"] - b_prev["pitch_y"])
+            if d1 > max_jump_m and d2 > max_jump_m and d_skip < 18.0:
+                to_drop.add(i_curr)
+    for i in to_drop:
+        samples[i]["ball"] = None
+
+    # Paso 2: interpolar huecos cortos entre dos detecciones confiables
+    valid_idxs = [i for i, s in enumerate(samples) if s.get("ball") is not None]
+    for k in range(len(valid_idxs) - 1):
+        i_a, i_b = valid_idxs[k], valid_idxs[k + 1]
+        if i_b - i_a <= 1:
+            continue
+        ta, tb = samples[i_a]["t"], samples[i_b]["t"]
+        dt = tb - ta
+        if dt <= 0.0 or dt > max_gap_sec:
+            continue
+        ba, bb = samples[i_a]["ball"], samples[i_b]["ball"]
+        dist = math.hypot(bb["pitch_x"] - ba["pitch_x"], bb["pitch_y"] - ba["pitch_y"])
+        if dist > 32.0:
+            continue
+        for j in range(i_a + 1, i_b):
+            frac = (samples[j]["t"] - ta) / dt
+            samples[j]["ball"] = {
+                "pitch_x": ba["pitch_x"] + (bb["pitch_x"] - ba["pitch_x"]) * frac,
+                "pitch_y": ba["pitch_y"] + (bb["pitch_y"] - ba["pitch_y"]) * frac,
+                "bbox_norm": [
+                    round(ba["bbox_norm"][m] + (bb["bbox_norm"][m] - ba["bbox_norm"][m]) * frac, 4)
+                    for m in range(4)
+                ],
+                "interpolated": True,
+            }
 
 
 def _cuda_available() -> bool:
@@ -101,7 +158,7 @@ def process_match_video(
     video_source: str,
     output_json_path: Optional[str] = None,
     progress_cb=None,
-    target_fps: int = 3,
+    target_fps: int = 5,
     max_seconds: Optional[float] = None,
     calibration=None,
     model_name: str = "yolov8m.pt",
@@ -125,15 +182,15 @@ def process_match_video(
     frame_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
     duration = total_frames / fps if total_frames else 0.0
 
-    # En partidos completos muy largos (>40 min), 2 FPS da excelente tracking y reduce tiempo a la mitad
+    # En partidos completos muy largos (>35 min), 3 FPS mantiene aros pegados y termina en ~8-10 min en T4/L4
     eff_fps = target_fps
-    if duration > 2400 and max_seconds is None and target_fps > 2:
-        eff_fps = 2
+    if duration > 2100 and max_seconds is None and target_fps > 3:
+        eff_fps = 3
     step = max(1, int(round(fps / float(max(1, eff_fps)))))
     max_frame = int(max_seconds * fps) if max_seconds else None
 
-    progress(0.02, f"Cargando modelo {model_name} en GPU...")
-    detector = VideoObjectDetector(model_name=model_name, frame_rate=eff_fps)
+    progress(0.02, f"Cargando modelo {model_name} + detector de balón por cuadrantes...")
+    detector = VideoObjectDetector(model_name=model_name, frame_rate=eff_fps, enable_tiled_ball=True)
     classifier = TeamClassifier(home_color_hex=home_color, away_color_hex=away_color)
     homography = PitchHomography(frame_width=frame_w, frame_height=frame_h)
     ocr_reader = JerseyNumberReader(enabled=enable_ocr)
@@ -243,7 +300,10 @@ def process_match_video(
     if not samples:
         raise ValueError("El vídeo no contiene fotogramas procesables.")
 
-    # 1. Clasificación de equipos guiada por los colores del usuario
+    # 1. Suavizado e interpolación de huecos cortos del balón
+    _smooth_and_interpolate_balls(samples)
+
+    # 2. Clasificación de equipos guiada por los colores del usuario
     progress(0.85, f"Separando camisetas ({home_name} vs {away_name})...")
     all_colors = [p["color"] for s in samples for p in s["players"]]
     if len(all_colors) > 4500:
@@ -429,7 +489,8 @@ def process_match_video(
                     candidate_count += 1
                 else:
                     candidate, candidate_count = nearest["id"], 1
-                if candidate_count >= MIN_POSSESSION_SAMPLES and candidate != confirmed_player:
+                min_confirm = MIN_POSSESSION_SAMPLES if eff_fps >= 2 else 1
+                if candidate_count >= min_confirm and candidate != confirmed_player:
                     confirmed_player = candidate
                     possession_frames.append(
                         {
@@ -601,6 +662,14 @@ def process_match_video(
     away_poss = 100 - home_poss
     home_goals = sum(1 for e in events if e.get("type") == "GOAL" and e.get("team") == "home")
     away_goals = sum(1 for e in events if e.get("type") == "GOAL" and e.get("team") == "away")
+    home_sot = sum(1 for e in events if e.get("type") == "SHOT_ON_TARGET" and e.get("team") == "home")
+    away_sot = sum(1 for e in events if e.get("type") == "SHOT_ON_TARGET" and e.get("team") == "away")
+    home_soff = sum(1 for e in events if e.get("type") == "SHOT_OFF_TARGET" and e.get("team") == "home")
+    away_soff = sum(1 for e in events if e.get("type") == "SHOT_OFF_TARGET" and e.get("team") == "away")
+    home_xg = round(home_goals * 0.42 + home_sot * 0.18 + home_soff * 0.06, 2)
+    away_xg = round(away_goals * 0.42 + away_sot * 0.18 + away_soff * 0.06, 2)
+    home_fouls = sum(1 for e in events if e.get("type") == "FOUL" and e.get("team") == "home")
+    away_fouls = sum(1 for e in events if e.get("type") == "FOUL" and e.get("team") == "away")
 
     gpu_meta = _gpu_info()
     result = {
@@ -617,16 +686,20 @@ def process_match_video(
                 "primaryColor": home_color,
                 "score": home_goals,
                 "possessionPercent": home_poss,
-                "totalShots": sum(1 for e in events if e.get("type") in ("GOAL", "SHOT_ON_TARGET", "SHOT_OFF_TARGET") and e.get("team") == "home"),
-                "shotsOnTarget": sum(1 for e in events if e.get("type") in ("GOAL", "SHOT_ON_TARGET") and e.get("team") == "home"),
+                "expectedGoalsXG": home_xg,
+                "totalShots": home_goals + home_sot + home_soff,
+                "shotsOnTarget": home_goals + home_sot,
+                "fouls": home_fouls,
             },
             "away": {
                 "name": away_name,
                 "primaryColor": away_color,
                 "score": away_goals,
                 "possessionPercent": away_poss,
-                "totalShots": sum(1 for e in events if e.get("type") in ("GOAL", "SHOT_ON_TARGET", "SHOT_OFF_TARGET") and e.get("team") == "away"),
-                "shotsOnTarget": sum(1 for e in events if e.get("type") in ("GOAL", "SHOT_ON_TARGET") and e.get("team") == "away"),
+                "expectedGoalsXG": away_xg,
+                "totalShots": away_goals + away_sot + away_soff,
+                "shotsOnTarget": away_goals + away_sot,
+                "fouls": away_fouls,
             },
         },
         "meta": {

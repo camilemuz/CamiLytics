@@ -628,8 +628,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
       )}
 
-      {/* Floating Camera Controls: AI Follow-Cam + Zoom & Reset */}
-      <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-slate-950/85 backdrop-blur-md p-1 rounded-xl border border-slate-800 shadow-lg opacity-90 hover:opacity-100 transition-opacity">
+      {/* Floating Camera Controls: AI Follow-Cam + Zoom & Reset (abajo a la derecha para jamás tapar el Radar 2D) */}
+      <div className="absolute bottom-3 right-28 sm:right-32 z-20 flex items-center gap-1.5 bg-slate-950/85 backdrop-blur-md p-1 rounded-xl border border-slate-800 shadow-lg opacity-85 hover:opacity-100 transition-opacity">
         <button
           onClick={() => {
             setAiFollowCam((prev) => {

@@ -26,7 +26,7 @@ DRIVE_ROOTS = (
     ("Unidades compartidas", "/content/drive/Shareddrives"),
 )
 
-app = FastAPI(title="CamiLytics AI GPU Engine", version="2.3")
+app = FastAPI(title="CamiLytics AI GPU Engine", version="2.4")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -128,7 +128,7 @@ def _enqueue_analysis_job(
         if model in ("yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt")
         else DEFAULT_MODEL
     )
-    safe_fps = max(1, min(6, int(target_fps or 3)))
+    safe_fps = max(1, min(8, int(target_fps or 5)))
     effective_ocr = bool(enable_ocr)
     # En modo CPU (sin GPU), usar yolov8n + 1 FPS + sin EasyOCR para que una prueba de 5 min tarde ~45s
     if not has_gpu:
@@ -163,8 +163,9 @@ def health():
     info = _gpu_info()
     return {
         "status": "ok",
-        "version": "2.3",
+        "version": "2.4",
         "chunkedUpload": True,
+        "tiledBallDetection": True,
         "driveMounted": _is_drive_mounted(),
         "tracker": "VelocityIoUTracker",
         "gpu": info["gpu"],
@@ -226,7 +227,7 @@ def analyze_local(
     home_color: str = Form(default="#DC2626"),
     away_color: str = Form(default="#38BDF8"),
     attack_direction: str = Form(default="left-to-right"),
-    target_fps: int = Form(default=3),
+    target_fps: int = Form(default=5),
     enable_ocr: bool = Form(default=True),
 ):
     """Analiza directamente un vídeo ya ubicado en Google Drive (0 segundos de subida)."""
@@ -315,7 +316,7 @@ def upload_finish(
     home_color: str = Form(default="#DC2626"),
     away_color: str = Form(default="#38BDF8"),
     attack_direction: str = Form(default="left-to-right"),
-    target_fps: int = Form(default=3),
+    target_fps: int = Form(default=5),
     enable_ocr: bool = Form(default=True),
 ):
     with _lock:
@@ -349,7 +350,7 @@ async def analyze(
     home_color: str = Form(default="#DC2626"),
     away_color: str = Form(default="#38BDF8"),
     attack_direction: str = Form(default="left-to-right"),
-    target_fps: int = Form(default=3),
+    target_fps: int = Form(default=5),
     enable_ocr: bool = Form(default=True),
 ):
     name = (file.filename or "video.mp4").lower()

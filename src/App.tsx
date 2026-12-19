@@ -1264,6 +1264,32 @@ export const App: React.FC = () => {
         videoUrl: objectUrl,
         events: [],
         frames: [],
+        homeTeam: {
+          ...prev.homeTeam,
+          score: 0,
+          possessionPercent: 50,
+          expectedGoalsXG: 0,
+          totalShots: 0,
+          shotsOnTarget: 0,
+          fouls: 0,
+          yellowCards: 0,
+          redCards: 0,
+          corners: 0,
+          offsides: 0,
+        },
+        awayTeam: {
+          ...prev.awayTeam,
+          score: 0,
+          possessionPercent: 50,
+          expectedGoalsXG: 0,
+          totalShots: 0,
+          shotsOnTarget: 0,
+          fouls: 0,
+          yellowCards: 0,
+          redCards: 0,
+          corners: 0,
+          offsides: 0,
+        },
       }));
       setSetupSourceLabel(`vídeo "${file.name}"`);
       setIsSetupOpen(true);
@@ -1293,8 +1319,11 @@ export const App: React.FC = () => {
           score: result.teamStats?.home?.score ?? prev.homeTeam.score,
           possessionPercent:
             result.teamStats?.home?.possessionPercent ?? prev.homeTeam.possessionPercent,
+          expectedGoalsXG:
+            result.teamStats?.home?.expectedGoalsXG ?? prev.homeTeam.expectedGoalsXG,
           totalShots: result.teamStats?.home?.totalShots ?? prev.homeTeam.totalShots,
           shotsOnTarget: result.teamStats?.home?.shotsOnTarget ?? prev.homeTeam.shotsOnTarget,
+          fouls: result.teamStats?.home?.fouls ?? prev.homeTeam.fouls,
         },
         awayTeam: {
           ...prev.awayTeam,
@@ -1303,8 +1332,11 @@ export const App: React.FC = () => {
           score: result.teamStats?.away?.score ?? prev.awayTeam.score,
           possessionPercent:
             result.teamStats?.away?.possessionPercent ?? prev.awayTeam.possessionPercent,
+          expectedGoalsXG:
+            result.teamStats?.away?.expectedGoalsXG ?? prev.awayTeam.expectedGoalsXG,
           totalShots: result.teamStats?.away?.totalShots ?? prev.awayTeam.totalShots,
           shotsOnTarget: result.teamStats?.away?.shotsOnTarget ?? prev.awayTeam.shotsOnTarget,
+          fouls: result.teamStats?.away?.fouls ?? prev.awayTeam.fouls,
         },
       };
     });
@@ -1436,6 +1468,9 @@ export const App: React.FC = () => {
         title: label,
         durationSeconds: 60,
         events: [],
+        frames: [],
+        homeTeam: { ...prev.homeTeam, score: 0, possessionPercent: 50, expectedGoalsXG: 0, totalShots: 0, shotsOnTarget: 0, fouls: 0 },
+        awayTeam: { ...prev.awayTeam, score: 0, possessionPercent: 50, expectedGoalsXG: 0, totalShots: 0, shotsOnTarget: 0, fouls: 0 },
       }));
       setSetupSourceLabel('transmisión en vivo');
       setIsSetupOpen(true);

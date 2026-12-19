@@ -51,16 +51,20 @@ export interface GpuAnalysisResult {
       primaryColor?: string;
       score?: number;
       possessionPercent?: number;
+      expectedGoalsXG?: number;
       totalShots?: number;
       shotsOnTarget?: number;
+      fouls?: number;
     };
     away?: {
       name?: string;
       primaryColor?: string;
       score?: number;
       possessionPercent?: number;
+      expectedGoalsXG?: number;
       totalShots?: number;
       shotsOnTarget?: number;
+      fouls?: number;
     };
   };
   meta?: {
